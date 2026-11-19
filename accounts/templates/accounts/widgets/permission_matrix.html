@@ -1,0 +1,248 @@
+<div class="ce-perm" data-ce-perm>
+  <style>
+    .ce-perm { display: grid; gap: 12px; }
+    .ce-perm__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .ce-perm__toolbar-label { color: var(--ce-text-muted); font-size: 13px; font-weight: 500; margin-right: 2px; }
+    .ce-perm__count { margin-left: auto; color: var(--ce-text-secondary); font-size: 13px; }
+    .ce-perm__grid { border: 1px solid var(--ce-border); border-radius: var(--ce-radius-md); background: var(--ce-surface); overflow: hidden; }
+    .ce-perm__row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 64px) 112px; align-items: center; gap: 0 4px; padding: 12px 16px; }
+    .ce-perm__head { background: var(--ce-gray-50); border-bottom: 1px solid var(--ce-border); padding-top: 9px; padding-bottom: 9px; color: var(--ce-text-muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+    .ce-perm__head span { text-align: center; }
+    .ce-perm__head span:first-child { text-align: left; }
+    .ce-perm__area + .ce-perm__area { border-top: 1px solid var(--ce-border-subtle); }
+    .ce-perm__title { margin: 0; color: var(--ce-text); font-size: 14px; font-weight: 600; }
+    .ce-perm__desc { margin: 2px 0 0; color: var(--ce-text-muted); font-size: 12.5px; line-height: 1.45; }
+    .ce-perm__warn { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; color: var(--ce-warning-700); font-size: 12px; font-weight: 500; }
+    .ce-perm__cell { display: flex; flex-direction: column; align-items: center; gap: 3px; margin: 0; padding: 4px 0; cursor: pointer; }
+    .ce-perm__cell input { width: 20px; height: 20px; margin: 0; accent-color: var(--ce-green-800); cursor: pointer; }
+    .ce-perm__cell-label { display: none; color: var(--ce-text-muted); font-size: 11.5px; }
+    .ce-perm__cell--empty { color: var(--ce-gray-300); text-align: center; cursor: default; }
+    .ce-perm__status { justify-self: end; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: var(--ce-gray-100); color: var(--ce-text-secondary); font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .ce-perm__status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ce-gray-400); }
+    .ce-perm__status[data-level="view"] { background: var(--ce-info-50); color: var(--ce-info-700); }
+    .ce-perm__status[data-level="view"]::before { background: var(--ce-info-600); }
+    .ce-perm__status[data-level="edit"] { background: var(--ce-green-50); color: var(--ce-green-700); }
+    .ce-perm__status[data-level="edit"]::before { background: var(--ce-green-500); }
+    .ce-perm__status[data-level="full"] { background: var(--ce-green-800); color: #fff; }
+    .ce-perm__status[data-level="full"]::before { background: var(--ce-green-200); }
+    .ce-perm__status.is-role { box-shadow: inset 0 0 0 1.5px var(--ce-purple-200); }
+    .ce-perm__status.is-role::after { content: "+ role"; color: var(--ce-purple-700); font-weight: 600; }
+    .ce-perm__detail { margin: -4px 16px 12px; }
+    .ce-perm__detail > summary { display: inline-flex; align-items: center; gap: 4px; color: var(--ce-link); font-size: 12.5px; font-weight: 500; cursor: pointer; list-style: none; }
+    .ce-perm__detail > summary::-webkit-details-marker { display: none; }
+    .ce-perm__detail > summary svg { transition: transform .15s ease; }
+    .ce-perm__detail[open] > summary svg { transform: rotate(90deg); }
+    .ce-perm__models { margin-top: 8px; border: 1px solid var(--ce-border-subtle); border-radius: var(--ce-radius-sm); background: var(--ce-surface-muted); }
+    .ce-perm__model { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 64px) 112px; align-items: center; gap: 0 4px; padding: 6px 0 6px 12px; font-size: 13px; color: var(--ce-text-secondary); }
+    .ce-perm__model + .ce-perm__model { border-top: 1px solid var(--ce-border-subtle); }
+    .ce-perm__model .ce-perm__cell input { width: 16px; height: 16px; }
+    .ce-perm__extras { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 4px 0 2px; }
+    .ce-perm__inherited { display: none; color: var(--ce-purple-700); font-size: 10.5px; font-weight: 600; }
+    .ce-perm__cell.is-inherited .ce-perm__inherited { display: block; }
+    .ce-perm__cell.is-inherited input:not(:checked) { outline: 2px solid var(--ce-purple-200); outline-offset: 1px; }
+    .ce-perm__other { border: 1px dashed var(--ce-border-strong); border-radius: var(--ce-radius-md); background: var(--ce-surface-muted); }
+    .ce-perm__other > summary { display: flex; align-items: center; gap: 8px; padding: 12px 16px; cursor: pointer; color: var(--ce-text-secondary); font-size: 13.5px; font-weight: 600; list-style: none; }
+    .ce-perm__other > summary::-webkit-details-marker { display: none; }
+    .ce-perm__other > summary small { color: var(--ce-text-muted); font-weight: 400; }
+    .ce-perm__other .ce-perm__models { margin: 0 16px 16px; background: var(--ce-surface); }
+    .ce-perm__legend { margin: 0; color: var(--ce-text-muted); font-size: 12.5px; }
+    .ce-perm__legend b { color: var(--ce-purple-700); font-weight: 600; }
+    @media (max-width: 720px) {
+      .ce-perm__head { display: none; }
+      .ce-perm__row { grid-template-columns: repeat(4, 1fr); gap: 8px 4px; padding: 12px; }
+      .ce-perm__row > .ce-perm__name { grid-column: 1 / -1; }
+      .ce-perm__row > .ce-perm__status { grid-column: 1 / -1; grid-row: 1; justify-self: start; margin-top: -2px; order: -1; }
+      .ce-perm__row > .ce-perm__name { grid-row: 2; }
+      .ce-perm__cell-label { display: block; }
+      .ce-perm__detail { margin: -4px 12px 12px; }
+      .ce-perm__model { grid-template-columns: repeat(4, 1fr); padding: 8px 10px; }
+      .ce-perm__model > :first-child { grid-column: 1 / -1; font-weight: 600; }
+      .ce-perm__model > .ce-perm__spacer { display: none; }
+      .ce-perm__count { margin-left: 0; width: 100%; }
+    }
+  </style>
+
+  <div class="ce-perm__toolbar">
+    <span class="ce-perm__toolbar-label">Quick set:</span>
+    <button type="button" class="ce-work-btn ce-work-btn--secondary ce-work-btn--sm" data-ce-perm-preset="view">View everything</button>
+    <button type="button" class="ce-work-btn ce-work-btn--secondary ce-work-btn--sm" data-ce-perm-preset="edit">Edit all content (not accounts)</button>
+    <button type="button" class="ce-work-btn ce-work-btn--quiet ce-work-btn--sm" data-ce-perm-preset="clear">Clear all</button>
+    <span class="ce-perm__count" data-ce-perm-count aria-live="polite"></span>
+  </div>
+
+  <div class="ce-perm__grid">
+    <div class="ce-perm__row ce-perm__head" aria-hidden="true">
+      <span>Area</span>{% for _key, label in widget.actions %}<span>{{ label }}</span>{% endfor %}<span style="text-align:right">Access</span>
+    </div>
+    {% for area in widget.areas %}
+    <div class="ce-perm__area" data-ce-perm-area="{{ area.key }}">
+      <div class="ce-perm__row">
+        <div class="ce-perm__name">
+          <p class="ce-perm__title">{{ area.title }}</p>
+          <p class="ce-perm__desc">{{ area.description }}</p>
+          {% if area.warning %}<span class="ce-perm__warn"><svg class="ce-icon ce-icon--xs" aria-hidden="true"><use href="#ce-i-alert"></use></svg>{{ area.warning }}</span>{% endif %}
+        </div>
+        {% for cell in area.cells %}
+          {% if cell.available %}
+          <label class="ce-perm__cell" title="{{ cell.label }}: {{ area.title|lower }}">
+            <input type="checkbox" data-ce-perm-toggle="{{ cell.action }}" aria-label="{{ cell.label }} {{ area.title|lower }}"{% if cell.checked %} checked{% endif %}{% if cell.mixed %} data-mixed{% endif %}>
+            <span class="ce-perm__cell-label">{{ cell.label }}</span>
+            <span class="ce-perm__inherited">From role</span>
+          </label>
+          {% else %}
+          <span class="ce-perm__cell ce-perm__cell--empty" aria-hidden="true">–</span>
+          {% endif %}
+        {% endfor %}
+        <span class="ce-perm__status" data-ce-perm-status>No access</span>
+      </div>
+      <details class="ce-perm__detail">
+        <summary><svg class="ce-icon ce-icon--xs" aria-hidden="true"><use href="#ce-i-chevron-right"></use></svg>Fine-tune {{ area.rows|length }} item{{ area.rows|length|pluralize }}</summary>
+        <div class="ce-perm__models">
+          {% include "accounts/widgets/permission_matrix_rows.html" with rows=area.rows name=widget.name %}
+        </div>
+      </details>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if widget.other %}
+  <details class="ce-perm__other" data-ce-perm-area="other"{% if widget.other.selected_count %} open{% endif %}>
+    <summary>
+      <svg class="ce-icon ce-icon--sm" aria-hidden="true"><use href="#ce-i-layers"></use></svg>
+      {{ widget.other.title }}
+      <small>{{ widget.other.description }}{% if widget.other.selected_count %} {{ widget.other.selected_count }} selected.{% endif %}</small>
+    </summary>
+    <div class="ce-perm__models">
+      {% include "accounts/widgets/permission_matrix_rows.html" with rows=widget.other.rows name=widget.name %}
+    </div>
+  </details>
+  {% endif %}
+
+  <p class="ce-perm__legend" data-ce-perm-legend hidden><b>From role</b> marks access this person already gets from a role, so they have it even when the box is unticked. The Access column counts both.</p>
+
+  <script>
+  (function () {
+    var root = document.currentScript.closest("[data-ce-perm]");
+    if (!root) return;
+    var ACTIONS = ["view", "add", "change", "delete"];
+    var real = function (scope, action) {
+      return Array.prototype.slice.call(scope.querySelectorAll("input[data-ce-perm-action" + (action ? '="' + action + '"' : "") + "]"));
+    };
+
+    function syncModel(input) {
+      var model = input.closest("[data-ce-perm-model]");
+      if (!model) return;
+      var action = input.getAttribute("data-ce-perm-action");
+      if (input.checked && action !== "view") {
+        real(model, "view").forEach(function (box) { box.checked = true; });
+      }
+      if (!input.checked && action === "view") {
+        real(model).forEach(function (box) {
+          if (box.getAttribute("data-ce-perm-action") !== "view") box.checked = false;
+        });
+      }
+    }
+
+    function inheritedSet() {
+      var inherited = {};
+      document.querySelectorAll("input[data-ce-role-perms]:checked").forEach(function (role) {
+        (role.getAttribute("data-ce-role-perms") || "").split(",").forEach(function (pk) { if (pk) inherited[pk] = true; });
+      });
+      return inherited;
+    }
+
+    function refresh() {
+      var inherited = inheritedSet();
+      root.querySelectorAll(".ce-perm__area").forEach(function (area) {
+        var has = {}, all = true, any = false, mixed = false, viaRole = false;
+        ACTIONS.forEach(function (action) {
+          var boxes = real(area, action);
+          var on = boxes.filter(function (box) { return box.checked; }).length;
+          var effective = boxes.filter(function (box) { return box.checked || inherited[box.value]; }).length;
+          var toggle = area.querySelector('[data-ce-perm-toggle="' + action + '"]');
+          if (toggle) {
+            toggle.checked = boxes.length > 0 && on === boxes.length;
+            toggle.indeterminate = on > 0 && on < boxes.length;
+          }
+          if (effective < boxes.length) all = false;
+          if (effective && effective < boxes.length) mixed = true;
+          if (effective > on) viaRole = true;
+          if (effective) { any = true; has[action] = true; }
+        });
+        var status = area.querySelector("[data-ce-perm-status]");
+        if (!status) return;
+        var level = !any ? "none" : all ? "full" : (has.change || has.delete || has.add) ? "edit" : "view";
+        var text = {
+          none: "No access",
+          view: "View only",
+          edit: (has.change || has.delete) ? "Can edit" : "Can add",
+          full: "Full control"
+        }[level];
+        if (mixed && level !== "none") text = "Some: " + text.charAt(0).toLowerCase() + text.slice(1);
+        status.textContent = text;
+        status.setAttribute("data-level", level);
+        status.title = viaRole ? "Includes access from this person's roles" : "";
+        status.classList.toggle("is-role", viaRole);
+      });
+      var total = real(root).filter(function (box) { return box.checked; }).length;
+      var count = root.querySelector("[data-ce-perm-count]");
+      if (count) count.textContent = total ? total + " permission" + (total === 1 ? "" : "s") + " ticked here" : "Nothing ticked here";
+      markInherited(inherited);
+    }
+
+    function markInherited(inherited) {
+      var anyInherited = false;
+      real(root).forEach(function (box) {
+        var hit = !!inherited[box.value];
+        box.closest(".ce-perm__cell").classList.toggle("is-inherited", hit);
+        if (hit) anyInherited = true;
+      });
+      root.querySelectorAll(".ce-perm__area").forEach(function (area) {
+        ACTIONS.forEach(function (action) {
+          var toggle = area.querySelector('[data-ce-perm-toggle="' + action + '"]');
+          if (!toggle) return;
+          var boxes = real(area, action);
+          var covered = boxes.length > 0 && boxes.every(function (box) { return inherited[box.value]; });
+          toggle.closest(".ce-perm__cell").classList.toggle("is-inherited", covered);
+        });
+      });
+      var legend = root.querySelector("[data-ce-perm-legend]");
+      if (legend) legend.hidden = !anyInherited;
+    }
+
+    root.addEventListener("change", function (event) {
+      var target = event.target;
+      var toggleAction = target.getAttribute("data-ce-perm-toggle");
+      if (toggleAction) {
+        var area = target.closest(".ce-perm__area");
+        real(area, toggleAction).forEach(function (box) { box.checked = target.checked; syncModel(box); });
+      } else if (target.hasAttribute("data-ce-perm-action")) {
+        syncModel(target);
+      }
+      refresh();
+    });
+
+    root.querySelectorAll("[data-ce-perm-preset]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var preset = button.getAttribute("data-ce-perm-preset");
+        var areas = root.querySelectorAll(".ce-perm__area");
+        if (preset === "clear") {
+          real(root).forEach(function (box) { box.checked = false; });
+        } else {
+          areas.forEach(function (area) {
+            real(area, "view").forEach(function (box) { box.checked = true; });
+            if (preset === "edit" && area.getAttribute("data-ce-perm-area") !== "team") real(area, "change").forEach(function (box) { box.checked = true; });
+          });
+        }
+        refresh();
+      });
+    });
+
+    document.addEventListener("change", function (event) {
+      if (event.target.hasAttribute && event.target.hasAttribute("data-ce-role-perms")) refresh();
+    });
+
+    refresh();
+  })();
+  </script>
+</div>

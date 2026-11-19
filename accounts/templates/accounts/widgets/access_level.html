@@ -1,0 +1,15 @@
+<div class="ce-access" role="radiogroup" aria-label="Access level" data-ce-access>
+  {% for level in widget.levels %}
+  <label class="ce-access__option ce-access__option--{{ level.value }}" for="{{ level.id }}">
+    <input type="radio" name="{{ widget.name }}" value="{{ level.value }}" id="{{ level.id }}"{% if level.checked %} checked{% endif %}>
+    <span class="ce-access__icon" aria-hidden="true">
+      <svg class="ce-icon"><use href="#ce-i-{% if level.value == 'full' %}shield{% elif level.value == 'team' %}users{% else %}x{% endif %}"></use></svg>
+    </span>
+    <span class="ce-access__text">
+      <span class="ce-access__label">{{ level.label }}</span>
+      <span class="ce-access__hint">{{ level.hint }}</span>
+    </span>
+    <span class="ce-access__tick" aria-hidden="true"><svg class="ce-icon ce-icon--sm"><use href="#ce-i-check"></use></svg></span>
+  </label>
+  {% endfor %}
+</div>

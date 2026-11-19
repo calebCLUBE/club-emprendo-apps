@@ -1,0 +1,75 @@
+{% extends "admin/change_form.html" %}
+{% load admin_urls %}
+{% block title %}{% if add %}New role{% else %}{{ original.name }} · Roles{% endif %} · Club Emprendo Admin{% endblock %}
+
+{% block field_sets %}
+<style>
+  .ce-role { display: grid; gap: 20px; }
+  .ce-role .ce-work-panel__head svg { color: var(--ce-green-600); }
+  .ce-role__name input { max-width: 420px; }
+  .ce-role__members { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ce-role__member { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border: 1px solid var(--ce-border); border-radius: 999px; color: var(--ce-text); font-size: 13px; text-decoration: none; }
+  .ce-role__member:hover { border-color: var(--ce-border-strong); background: var(--ce-gray-50); }
+</style>
+<div class="ce-role">
+  {% for fieldset in adminform %}{% for line in fieldset %}{% for field in line %}{% with bound=field.field %}
+    {% if bound.name == "name" %}
+    <section class="ce-work-panel">
+      <div class="ce-work-panel__head">
+        <div>
+          <h2 class="ce-work-panel__title"><svg class="ce-icon" aria-hidden="true"><use href="#ce-i-users"></use></svg> {% if add %}Name your role{% else %}Role{% endif %}</h2>
+          <p class="ce-work-panel__hint">A role is a saved set of permissions you can give to several people at once. Anyone with the role gets everything it allows, and changes here apply to all of them.</p>
+        </div>
+      </div>
+      <div class="ce-work-panel__body">
+        <div class="ce-work-field ce-role__name">
+          <label for="{{ bound.id_for_label }}">{{ bound.label }}</label>
+          {{ bound }}
+          {% if bound.help_text %}<p class="ce-work-hint">{{ bound.help_text }}</p>{% endif %}
+          {{ bound.errors }}
+        </div>
+      </div>
+    </section>
+    {% elif bound.name == "permissions" %}
+    <section class="ce-work-panel">
+      <div class="ce-work-panel__head">
+        <div>
+          <h2 class="ce-work-panel__title"><svg class="ce-icon" aria-hidden="true"><use href="#ce-i-shield"></use></svg> {{ bound.label }}</h2>
+          <p class="ce-work-panel__hint">Team members can already use Applications, Profiles, Database, Dashboards and Tasks. These permissions control the built-in editors linked from those pages.</p>
+        </div>
+      </div>
+      <div class="ce-work-panel__body">
+        {{ bound.errors }}
+        {{ bound }}
+      </div>
+    </section>
+    {% else %}
+    <section class="ce-work-panel"><div class="ce-work-panel__body">
+      <div class="ce-work-field">{{ bound.label_tag }}{{ bound }}{{ bound.errors }}</div>
+    </div></section>
+    {% endif %}
+  {% endwith %}{% endfor %}{% endfor %}{% endfor %}
+
+  {% if not add %}
+  <section class="ce-work-panel">
+    <div class="ce-work-panel__head">
+      <div>
+        <h2 class="ce-work-panel__title"><svg class="ce-icon" aria-hidden="true"><use href="#ce-i-user"></use></svg> People with this role</h2>
+        <p class="ce-work-panel__hint">Add or remove people from a role on their account page.</p>
+      </div>
+    </div>
+    <div class="ce-work-panel__body">
+      {% if role_members %}
+      <div class="ce-role__members">
+        {% for member in role_members %}
+        <a class="ce-role__member" href="{% url 'admin:accounts_user_change' member.pk %}"><span class="ce-work-avatar ce-work-avatar--sm">{{ member.display_name|slice:":1"|upper }}</span>{{ member.display_name }}</a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="ce-work-muted" style="margin:0">Nobody has this role yet.</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,8 +1,197 @@
 {% extends "admin/change_form.html" %}
-{% load admin_urls %}
+{% load admin_urls ce_admin_nav %}
 {% block object-tools-items %}
   {% if has_change_permission %}
     <li><a href="{% url 'admin:auth_user_password_change' original.pk|admin_urlquote %}">Send password reset email</a></li>
   {% endif %}
   {{ block.super }}
+{% endblock %}
+
+{% block form_top %}{% endblock %}
+
+{% block field_sets %}
+<style>
+  .ce-user { display: grid; gap: 20px; }
+  .ce-user-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 18px 20px; }
+  .ce-user-hero__main { min-width: 0; flex: 1 1 260px; }
+  .ce-user-hero__name { margin: 0; font-family: var(--ce-font-display); font-size: 18px; font-weight: 700; color: var(--ce-text); }
+  .ce-user-hero__email { margin: 2px 0 0; color: var(--ce-text-secondary); font-size: 13.5px; overflow-wrap: anywhere; }
+  .ce-user-hero__badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .ce-user-hero__dates { display: grid; gap: 4px; color: var(--ce-text-muted); font-size: 12.5px; text-align: right; }
+  .ce-user .ce-work-panel__head svg { color: var(--ce-green-600); }
+  .ce-user fieldset.module { margin: 0; }
+  .ce-user .errorlist { margin: 0 0 10px; }
+
+  .ce-access { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .ce-access__option { position: relative; display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 14px 40px 14px 14px; border: 1.5px solid var(--ce-border); border-radius: var(--ce-radius-md); background: var(--ce-surface); cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; }
+  .ce-access__option:hover { border-color: var(--ce-border-strong); }
+  .ce-access__option input { position: absolute; opacity: 0; pointer-events: none; }
+  .ce-access__option:focus-within { box-shadow: var(--ce-focus-ring); }
+  .ce-access__icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--ce-gray-100); color: var(--ce-text-secondary); }
+  .ce-access__text { display: grid; gap: 3px; }
+  .ce-access__label { color: var(--ce-text); font-size: 14px; font-weight: 600; }
+  .ce-access__hint { color: var(--ce-text-muted); font-size: 12.5px; line-height: 1.45; }
+  .ce-access__tick { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--ce-border-strong); border-radius: 50%; color: transparent; }
+  .ce-access__option:has(input:checked) { border-color: var(--ce-green-700); background: var(--ce-green-50); }
+  .ce-access__option:has(input:checked) .ce-access__tick { border-color: var(--ce-green-800); background: var(--ce-green-800); color: #fff; }
+  .ce-access__option--team:has(input:checked) .ce-access__icon { background: var(--ce-info-50); color: var(--ce-info-700); }
+  .ce-access__option--full:has(input:checked) .ce-access__icon { background: var(--ce-green-800); color: #fff; }
+  .ce-access__option--none:has(input:checked) { border-color: var(--ce-gray-500); background: var(--ce-gray-50); }
+  .ce-access__option--none:has(input:checked) .ce-access__tick { border-color: var(--ce-gray-700); background: var(--ce-gray-700); }
+
+  .ce-user-active { display: flex; align-items: flex-start; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ce-border-subtle); }
+  .ce-user-active input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--ce-green-800); }
+  .ce-user-active label { margin: 0; color: var(--ce-text); font-size: 13.5px; font-weight: 600; }
+  .ce-user-active p { margin: 2px 0 0; color: var(--ce-text-muted); font-size: 12.5px; }
+
+  .ce-roles { display: grid; gap: 8px; }
+  .ce-roles__item { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 14px; border: 1px solid var(--ce-border); border-radius: var(--ce-radius-md); cursor: pointer; }
+  .ce-roles__item:has(input:checked) { border-color: var(--ce-purple-200); background: var(--ce-purple-50); }
+  .ce-roles__item input { width: 18px; height: 18px; margin: 0; accent-color: var(--ce-purple-700); }
+  .ce-roles__text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+  .ce-roles__name { color: var(--ce-text); font-size: 14px; font-weight: 600; }
+  .ce-roles__summary { color: var(--ce-text-muted); font-size: 12.5px; }
+  .ce-roles__count { color: var(--ce-text-muted); font-size: 12px; white-space: nowrap; }
+  .ce-roles__empty { padding: 14px; border: 1px dashed var(--ce-border-strong); border-radius: var(--ce-radius-md); color: var(--ce-text-secondary); font-size: 13px; }
+
+  .ce-user-scope { display: grid; gap: 16px; }
+  .ce-user-scope__full { display: none; }
+  .ce-user[data-access="full"] .ce-user-scope__full { display: flex; }
+  .ce-user[data-access="full"] .ce-user-scope__body { display: none; }
+  .ce-user-scope__none { display: none; }
+  .ce-user[data-access="none"] .ce-user-scope__none { display: flex; }
+  .ce-user[data-access="none"] .ce-user-scope__body { opacity: .55; }
+  .ce-user-included { margin: 0 0 14px; }
+  .ce-user-included ul { margin: 6px 0 0; padding-left: 18px; }
+  .ce-user-included li { margin: 2px 0; }
+
+  @media (max-width: 900px) {
+    .ce-access { grid-template-columns: 1fr; }
+    .ce-user-hero__dates { text-align: left; }
+  }
+</style>
+
+<div class="ce-user" data-ce-user data-access="{{ access_level|default:'team' }}">
+  {% if original and not add %}
+  <section class="ce-work-card ce-user-hero">
+    <span class="ce-work-avatar ce-work-avatar--lg ce-work-avatar--green" aria-hidden="true">{{ original.display_name|ce_initials }}</span>
+    <div class="ce-user-hero__main">
+      <p class="ce-user-hero__name">{{ original.display_name }}</p>
+      {% if original.display_name != original.email %}<p class="ce-user-hero__email">{{ original.email }}</p>{% endif %}
+      <div class="ce-user-hero__badges">
+        {% if access_level == "full" %}<span class="ce-work-badge ce-work-badge--green">Full access</span>
+        {% elif access_level == "team" %}<span class="ce-work-badge ce-work-badge--info">Team member</span>
+        {% else %}<span class="ce-work-badge ce-work-badge--outline">No admin access</span>{% endif %}
+        {% if original.is_active %}<span class="ce-work-status">Active</span>{% else %}<span class="ce-work-status ce-work-status--muted">Deactivated</span>{% endif %}
+        {% for group in original.groups.all %}<span class="ce-work-badge ce-work-badge--purple">{{ group.name }}</span>{% endfor %}
+      </div>
+    </div>
+    <div class="ce-user-hero__dates">
+      <span>Last signed in: {% if original.last_login %}{{ original.last_login|date:"M j, Y, g:i a" }}{% else %}never{% endif %}</span>
+      {% if original.date_joined %}<span>Joined: {{ original.date_joined|date:"M j, Y" }}</span>{% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% for fieldset in adminform %}
+    {% if fieldset.name == "Access" %}
+      {% for line in fieldset %}{% for field in line %}
+        {% with bound=field.field %}
+        {% if bound.name == "access_level" %}
+        <section class="ce-work-panel">
+          <div class="ce-work-panel__head">
+            <div>
+              <h2 class="ce-work-panel__title"><svg class="ce-icon" aria-hidden="true"><use href="#ce-i-key"></use></svg> Access level</h2>
+              <p class="ce-work-panel__hint">Start here. This decides whether they can sign in to the admin site and how much they can do.{% if add %} After you create the account you can give them roles and individual permissions.{% endif %}</p>
+            </div>
+          </div>
+          <div class="ce-work-panel__body">
+            {{ bound.errors }}
+            {{ bound }}
+            {% for active_line in fieldset %}{% for active in active_line %}{% if active.field.name == "is_active" %}
+            <div class="ce-user-active">
+              {{ active.field }}
+              <div>
+                <label for="{{ active.field.id_for_label }}">{{ active.field.label }}</label>
+                <p>{{ active.field.help_text }}</p>
+                {{ active.field.errors }}
+              </div>
+            </div>
+            {% endif %}{% endfor %}{% endfor %}
+          </div>
+        </section>
+        {% elif bound.name == "is_active" %}
+        {% elif bound.name == "groups" %}
+        <section class="ce-work-panel">
+          <div class="ce-work-panel__head">
+            <div>
+              <h2 class="ce-work-panel__title"><svg class="ce-icon" aria-hidden="true"><use href="#ce-i-users"></use></svg> Roles</h2>
+              <p class="ce-work-panel__hint">The quickest way to give access: pick a role and they get everything it allows. Roles are shared, so changing a role updates everyone who has it.</p>
+            </div>
+            {% if can_manage_roles %}
+            <div class="ce-work-actions">
+              <a class="ce-work-btn ce-work-btn--secondary ce-work-btn--sm" href="{% url 'admin:auth_group_changelist' %}">Manage roles</a>
+              <a class="ce-work-btn ce-work-btn--soft ce-work-btn--sm" href="{% url 'admin:auth_group_add' %}"><svg class="ce-icon ce-icon--sm" aria-hidden="true"><use href="#ce-i-plus"></use></svg> New role</a>
+            </div>
+            {% endif %}
+          </div>
+          <div class="ce-work-panel__body ce-user-scope">
+            <div class="ce-work-callout ce-work-callout--success ce-user-scope__full">Full access already includes every permission, so roles don't change anything. Your choices here are kept in case you change the access level later.</div>
+            <div class="ce-work-callout ce-work-callout--warning ce-user-scope__none">Roles only take effect once this person has admin access.</div>
+            <div class="ce-user-scope__body">
+              {{ bound.errors }}
+              {{ bound }}
+            </div>
+          </div>
+        </section>
+        {% elif bound.name == "user_permissions" %}
+        <section class="ce-work-panel">
+          <div class="ce-work-panel__head">
+            <div>
+              <h2 class="ce-work-panel__title"><svg class="ce-icon" aria-hidden="true"><use href="#ce-i-shield"></use></svg> Individual permissions</h2>
+              <p class="ce-work-panel__hint">Extra access for this person only, on top of any roles. Tick what they can do in each area.</p>
+            </div>
+          </div>
+          <div class="ce-work-panel__body ce-user-scope">
+            <div class="ce-work-callout ce-work-callout--success ce-user-scope__full">Full access already includes every permission. Pick “Team member” above if you want to limit what they can do.</div>
+            <div class="ce-work-callout ce-work-callout--warning ce-user-scope__none">These only take effect once this person has admin access.</div>
+            <div class="ce-user-scope__body">
+              <div class="ce-work-callout ce-work-callout--info ce-user-included">
+                <div>
+                  <strong>Every team member can already use</strong> Applications, Profiles, Database, Dashboards and Tasks: reviewing applicants, grading, pairing, group sheets, reports and bulk email.
+                  The permissions below control the built-in editors linked from those pages.
+                </div>
+              </div>
+              {{ bound.errors }}
+              {{ bound }}
+            </div>
+          </div>
+        </section>
+        {% else %}
+        <section class="ce-work-panel"><div class="ce-work-panel__body">
+          <div class="ce-work-field">{{ bound.label_tag }}{{ bound }}{{ bound.errors }}</div>
+        </div></section>
+        {% endif %}
+        {% endwith %}
+      {% endfor %}{% endfor %}
+    {% elif fieldset.name == "Important dates" and not add %}
+      {# Shown read-only in the summary card above. #}
+    {% else %}
+      {% include "admin/includes/fieldset.html" with heading_level=2 prefix="fieldset" id_prefix=0 id_suffix=forloop.counter0 %}
+    {% endif %}
+  {% endfor %}
+</div>
+
+<script>
+(function () {
+  var root = document.querySelector("[data-ce-user]");
+  if (!root) return;
+  var radios = root.querySelectorAll('input[name="access_level"]');
+  function sync() {
+    radios.forEach(function (radio) { if (radio.checked) root.setAttribute("data-access", radio.value); });
+  }
+  radios.forEach(function (radio) { radio.addEventListener("change", sync); });
+  sync();
+})();
+</script>
 {% endblock %}

@@ -1,0 +1,17 @@
+<div class="ce-roles" data-ce-roles>
+  {% for role in widget.roles %}
+  <label class="ce-roles__item" for="id_{{ widget.name }}_{{ role.pk }}">
+    <input type="checkbox" name="{{ widget.name }}" value="{{ role.pk }}" id="id_{{ widget.name }}_{{ role.pk }}" data-ce-role-perms="{{ role.perm_ids }}"{% if role.checked %} checked{% endif %}>
+    <span class="ce-roles__text">
+      <span class="ce-roles__name">{{ role.name }}</span>
+      <span class="ce-roles__summary">{% if role.summary %}{{ role.summary|join:" · " }}{% else %}No permissions yet{% endif %}</span>
+    </span>
+    <span class="ce-roles__count">{{ role.member_count }} member{{ role.member_count|pluralize }}</span>
+  </label>
+  {% empty %}
+  <div class="ce-roles__empty">
+    <strong>No roles yet.</strong>
+    A role is a saved set of permissions, such as “Grader”, that you can give to several people at once.
+  </div>
+  {% endfor %}
+</div>

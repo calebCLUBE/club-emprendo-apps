@@ -1,0 +1,28 @@
+{% for row in rows %}
+<div class="ce-perm__model" data-ce-perm-model>
+  <span>{{ row.label }}</span>
+  {% for cell in row.cells %}
+    {% if cell.perm %}
+    <label class="ce-perm__cell" title="{{ cell.perm.name }}">
+      <input type="checkbox" name="{{ name }}" value="{{ cell.perm.pk }}" id="id_{{ name }}_{{ cell.perm.pk }}" data-ce-perm-action="{{ cell.action }}" aria-label="{{ cell.label }} {{ row.label|lower }}"{% if cell.checked %} checked{% endif %}>
+      <span class="ce-perm__cell-label">{{ cell.label }}</span>
+      <span class="ce-perm__inherited">From role</span>
+    </label>
+    {% else %}
+    <span class="ce-perm__cell ce-perm__cell--empty" aria-hidden="true">–</span>
+    {% endif %}
+  {% endfor %}
+  <span class="ce-perm__spacer"></span>
+  {% if row.extra %}
+  <div class="ce-perm__extras">
+    {% for item in row.extra %}
+    <label class="ce-work-check ce-perm__cell" style="flex-direction:row">
+      <input type="checkbox" name="{{ name }}" value="{{ item.perm.pk }}" id="id_{{ name }}_{{ item.perm.pk }}" data-ce-perm-action="special"{% if item.checked %} checked{% endif %}>
+      {{ item.perm.name }}
+      <span class="ce-perm__inherited">From role</span>
+    </label>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}

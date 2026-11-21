@@ -10,7 +10,7 @@ import zipfile
 import unicodedata
 from collections import Counter
 from typing import List, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 from xml.sax.saxutils import escape
 from django.core.mail import get_connection
 import time
@@ -54,6 +54,14 @@ from applications.drive_sync import (
     fetch_drive_csv_file_text,
     sync_generated_csv_artifact,
     sync_group_track_responses_csv,
+)
+from applications.application_review import (
+    DOCUMENT_SLUGS,
+    EMAIL_SLUGS,
+    REASON_LABELS,
+    rejection_reasons,
+    review_applicants,
+    review_counts,
 )
 
 
@@ -6028,7 +6036,29 @@ def database_home(request):
     groups_by_number = {int(g.number): g for g in groups}
     group_blocks: list[dict] = []
     combined_track_counts = {"E": 0, "M": 0}
+    combined_raw_counts = {"E": 0, "M": 0}
     legacy_type_counts = {k: 0 for k in MASTER_SLUGS}
+
+    combined_group_ids = [g.id for g in groups if g.use_combined_application]
+    combined_apps_by_group_track: dict[tuple[int, str], list[Application]] = {}
+    if combined_group_ids:
+        combined_apps = (
+            Application.objects.filter(form__group_id__in=combined_group_ids)
+            .select_related("form", "form__group")
+            .prefetch_related(Prefetch(
+                "answers",
+                queryset=Answer.objects.filter(
+                    question__slug__in=EMAIL_SLUGS + DOCUMENT_SLUGS
+                ).select_related("question"),
+            ))
+        )
+        for app in combined_apps:
+            slug = (app.form.slug or "").upper()
+            track = "E" if slug.endswith(("E_A1", "E_A2")) else (
+                "M" if slug.endswith(("M_A1", "M_A2")) else ""
+            )
+            if track:
+                combined_apps_by_group_track.setdefault((app.form.group.number, track), []).append(app)
 
     for g in groups:
         forms_for_group = list(g.forms.all())
@@ -6036,21 +6066,31 @@ def database_home(request):
         group_label = _group_label_for_number(int(g.number), groups_by_number)
 
         if use_combined:
-            track_counts = {"E": 0, "M": 0}
+            raw_track_counts = {"E": 0, "M": 0}
             for fd in forms_for_group:
                 slug = (fd.slug or "").strip()
                 c = counts.get(slug, 0)
                 if slug.endswith("E_A1") or slug.endswith("E_A2"):
-                    track_counts["E"] += c
+                    raw_track_counts["E"] += c
                 elif slug.endswith("M_A1") or slug.endswith("M_A2"):
-                    track_counts["M"] += c
+                    raw_track_counts["M"] += c
+            track_counts = {
+                track: len(review_applicants(
+                    combined_apps_by_group_track.get((g.number, track), []),
+                    include_reasons=False,
+                ))
+                for track in ("E", "M")
+            }
             combined_track_counts["E"] += track_counts["E"]
             combined_track_counts["M"] += track_counts["M"]
+            combined_raw_counts["E"] += raw_track_counts["E"]
+            combined_raw_counts["M"] += raw_track_counts["M"]
             group_blocks.append({
                 "group": g,
                 "group_label": group_label,
                 "mode": "combined",
                 "track_counts": track_counts,
+                "raw_track_counts": raw_track_counts,
             })
             continue
 
@@ -6191,6 +6231,7 @@ def database_home(request):
             "surveys_m": surveys_m,
             "legacy_type_counts": legacy_type_counts,
             "combined_track_counts": combined_track_counts,
+            "combined_raw_counts": combined_raw_counts,
             "graded_files": graded_files,
             "graded_files_by_group": graded_files_by_group,
             "graded_files_other": graded_files_other,
@@ -7486,7 +7527,7 @@ def database_track_detail(request, track: str):
     group_raw = (request.GET.get("group") or "").strip()
     selected_group: int | None = int(group_raw) if group_raw.isdigit() else None
     approval_filter = (request.GET.get("approval") or "").strip().lower()
-    if approval_filter not in {"approved", "not_approved"}:
+    if approval_filter not in {"approved", "not_approved", "ever_rejected"}:
         approval_filter = ""
     completion_filter = (request.GET.get("completion") or "").strip().lower()
     if completion_filter == TRACK_COMPLETION_FILTER_EXCLUDE_A2_ONLY:
@@ -7551,30 +7592,167 @@ def database_track_detail(request, track: str):
         else ""
     )
 
+    # Single-form combined cohorts are reviewed as people while every submitted
+    # record remains available for inspection. Older two-stage cohorts keep
+    # their stage filters.
+    review_enabled = bool(
+        selected_group is not None
+        and selected_group in group_map
+        and group_map[selected_group].use_combined_application
+        and not second_part_forms
+    )
+    if not review_enabled and approval_filter == "ever_rejected":
+        approval_filter = ""
+    view_mode = "submissions" if request.GET.get("view") == "submissions" else "people"
+    reason_filter = (request.GET.get("reason") or "").strip().lower()
+    if reason_filter not in REASON_LABELS or approval_filter not in {"not_approved", "ever_rejected"}:
+        reason_filter = ""
+    reapplied_filter = request.GET.get("reapplied") == "1"
+    review_summary = None
+    review_status_tabs = []
+    review_reason_rows = []
+    review_reason_options = []
+    review_reapplied_url = ""
+
     apps_qs = (
         Application.objects.filter(form__in=forms)
         .select_related("form", "form__group")
         .order_by("-created_at", "-id")
     ) if forms else Application.objects.none()
 
-    if completion_filter == TRACK_COMPLETION_FILTER_A1_ONLY:
-        apps_qs = apps_qs.filter(form__slug__iendswith=f"{track}_A1")
-    elif completion_filter == TRACK_COMPLETION_FILTER_A1_A2:
-        apps_qs = apps_qs.filter(form__slug__iendswith=f"{track}_A2")
-    elif completion_filter == TRACK_COMPLETION_FILTER_A1_NOT_PASSED:
-        apps_qs = (
-            apps_qs.filter(form__slug__iendswith=f"{track}_A1")
-            .prefetch_related("answers__question")
+    if review_enabled:
+        completion_filter = TRACK_COMPLETION_FILTER_ALL
+        all_apps = list(apps_qs.prefetch_related("answers__question"))
+        reviews = review_applicants(all_apps)
+        review_summary = review_counts(reviews)
+        review_summary["raw_approved"] = sum(app.approved_for_grading for app in all_apps)
+        review_summary["raw_not_approved"] = len(all_apps) - review_summary["raw_approved"]
+        review_summary["approved_percent"] = (
+            round(100 * review_summary["approved"] / review_summary["people"], 1)
+            if review_summary["people"] else 0
         )
 
-    if approval_filter == "approved":
-        apps_qs = apps_qs.filter(approved_for_grading=True)
-    elif approval_filter == "not_approved":
-        apps_qs = apps_qs.filter(approved_for_grading=False)
+        base_url = reverse("admin_database_track_detail", args=[track])
 
-    apps = list(apps_qs)
-    if completion_filter == TRACK_COMPLETION_FILTER_A1_NOT_PASSED:
-        apps = _filter_a1_apps_by_pass_status(apps, "not_passed")
+        def review_url(*, approval="", view=None, reason="", reapplied=False):
+            params = {"group": selected_group}
+            if approval:
+                params["approval"] = approval
+            if (view or view_mode) == "submissions":
+                params["view"] = "submissions"
+            if reason:
+                params["reason"] = reason
+            if reapplied:
+                params["reapplied"] = "1"
+            return f"{base_url}?{urlencode(params)}"
+
+        review_status_tabs = [
+            {"label": "Todas", "count": review_summary["people"], "url": review_url(), "active": not approval_filter},
+            {"label": "Aprobadas ahora", "count": review_summary["approved"], "url": review_url(approval="approved"), "active": approval_filter == "approved"},
+            {"label": "No aprobadas ahora", "count": review_summary["not_approved"], "url": review_url(approval="not_approved"), "active": approval_filter == "not_approved"},
+            {"label": "Tuvieron un rechazo", "count": review_summary["ever_rejected"], "url": review_url(approval="ever_rejected"), "active": approval_filter == "ever_rejected"},
+        ]
+        review_reapplied_url = review_url(approval="approved", view="people", reapplied=True)
+        recovered_ids = {
+            submission.id
+            for review in reviews if review.reapplied_and_approved
+            for submission in review.submissions
+        }
+        reason_counts = (
+            review_summary["historical_reasons"] if approval_filter == "ever_rejected"
+            else review_summary["reasons"]
+        )
+        reason_denominator = (
+            review_summary["ever_rejected"] if approval_filter == "ever_rejected"
+            else review_summary["not_approved"]
+        )
+        review_reason_options = [
+            {"code": code, "label": label}
+            for code, label in REASON_LABELS.items()
+            if reason_counts.get(code)
+        ]
+        if approval_filter in {"not_approved", "ever_rejected"}:
+            review_reason_rows = [
+                {
+                    "code": item["code"],
+                    "label": item["label"],
+                    "count": reason_counts[item["code"]],
+                    "percent": round(100 * reason_counts[item["code"]] / reason_denominator),
+                    "url": review_url(approval=approval_filter, view="people", reason=item["code"]),
+                }
+                for item in review_reason_options
+            ]
+
+        if view_mode == "people":
+            selected_reviews = reviews
+            if approval_filter == "approved":
+                selected_reviews = [review for review in selected_reviews if review.approved]
+            elif approval_filter == "not_approved":
+                selected_reviews = [review for review in selected_reviews if not review.approved]
+            elif approval_filter == "ever_rejected":
+                selected_reviews = [review for review in selected_reviews if review.ever_rejected]
+            if reason_filter:
+                selected_reviews = [
+                    review for review in selected_reviews
+                    if reason_filter in (
+                        review.historical_reasons if approval_filter == "ever_rejected" else review.reasons
+                    )
+                ]
+            if reapplied_filter:
+                selected_reviews = [review for review in selected_reviews if review.reapplied_and_approved]
+            apps = []
+            for review in selected_reviews:
+                app = review.latest
+                app.review_attempt_count = len(review.submissions)
+                app.review_reason_labels = [REASON_LABELS[code] for code in review.reasons]
+                app.review_historical_reason_labels = [REASON_LABELS[code] for code in review.historical_reasons]
+                app.review_recovered = review.reapplied_and_approved
+                app.review_ambiguous = review.ambiguous_identity
+                app.review_unverified = review.identity_unverified
+                apps.append(app)
+        else:
+            apps = all_apps
+            if approval_filter == "approved":
+                apps = [app for app in apps if app.approved_for_grading]
+            elif approval_filter == "not_approved":
+                apps = [app for app in apps if not app.approved_for_grading]
+            elif approval_filter == "ever_rejected":
+                apps = [app for app in apps if not app.approved_for_grading]
+            if reason_filter:
+                apps = [app for app in apps if reason_filter in rejection_reasons(app)]
+            if reapplied_filter:
+                apps = [app for app in apps if app.id in recovered_ids]
+            for app in apps:
+                app.review_attempt_count = 1
+                app.review_reason_labels = [REASON_LABELS[code] for code in rejection_reasons(app)]
+                app.review_recovered = app.id in recovered_ids and app.approved_for_grading
+                app.review_ambiguous = False
+                app.review_unverified = False
+
+        for app in apps:
+            app.review_detail_url = (
+                reverse("admin_database_submission_detail", args=[app.id])
+                + "?" + urlencode({"next": request.get_full_path()})
+            )
+    else:
+        if completion_filter == TRACK_COMPLETION_FILTER_A1_ONLY:
+            apps_qs = apps_qs.filter(form__slug__iendswith=f"{track}_A1")
+        elif completion_filter == TRACK_COMPLETION_FILTER_A1_A2:
+            apps_qs = apps_qs.filter(form__slug__iendswith=f"{track}_A2")
+        elif completion_filter == TRACK_COMPLETION_FILTER_A1_NOT_PASSED:
+            apps_qs = (
+                apps_qs.filter(form__slug__iendswith=f"{track}_A1")
+                .prefetch_related("answers__question")
+            )
+
+        if approval_filter == "approved":
+            apps_qs = apps_qs.filter(approved_for_grading=True)
+        elif approval_filter == "not_approved":
+            apps_qs = apps_qs.filter(approved_for_grading=False)
+
+        apps = list(apps_qs)
+        if completion_filter == TRACK_COMPLETION_FILTER_A1_NOT_PASSED:
+            apps = _filter_a1_apps_by_pass_status(apps, "not_passed")
 
     track_label = "Emprendedoras" if track == "E" else "Mentoras"
     return render(
@@ -7591,6 +7769,19 @@ def database_track_detail(request, track: str):
             "group_option_items": group_option_items,
             "apps": apps,
             "second_part_completed_count": second_part_completed_count,
+            "review_enabled": review_enabled,
+            "view_mode": view_mode,
+            "reason_filter": reason_filter,
+            "reapplied_filter": reapplied_filter,
+            "review_summary": review_summary,
+            "review_status_tabs": review_status_tabs,
+            "review_reason_rows": review_reason_rows,
+            "review_reason_options": review_reason_options,
+            "review_reapplied_url": review_reapplied_url,
+            "review_reason_denominator": (
+                review_summary["ever_rejected"] if review_enabled and approval_filter == "ever_rejected"
+                else review_summary["not_approved"] if review_enabled else 0
+            ),
         },
     )
 
@@ -7719,7 +7910,7 @@ def database_track_master_csv(request, track: str):
 @staff_member_required
 def database_submission_detail(request, app_id: int):
     app = get_object_or_404(
-        Application.objects.select_related("form").prefetch_related("answers__question"),
+        Application.objects.select_related("form", "form__group").prefetch_related("answers__question"),
         id=app_id,
     )
 
@@ -7727,10 +7918,53 @@ def database_submission_detail(request, app_id: int):
     amap = {a.question.slug: a.value for a in app.answers.all()}
     ordered_answers = [(q, amap.get(q.slug, "")) for q in questions]
 
+    next_url = (request.GET.get("next") or "").strip()
+    back_url = (
+        next_url
+        if next_url.startswith("/admin/database/") and url_has_allowed_host_and_scheme(
+            next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        )
+        else reverse("admin_database_form_detail", args=[app.form.slug])
+    )
+    reason_labels = [REASON_LABELS[code] for code in rejection_reasons(app)]
+    submission_history = []
+    group = getattr(app.form, "group", None)
+    if group and group.use_combined_application:
+        track = "E" if (app.form.slug or "").upper().endswith(("E_A1", "E_A2")) else "M"
+        group_forms = [
+            form for form in _group_forms_for_track(track)
+            if getattr(getattr(form, "group", None), "number", None) == group.number
+        ]
+        cohort_apps = list(
+            Application.objects.filter(form__in=group_forms)
+            .select_related("form", "form__group")
+            .prefetch_related(Prefetch(
+                "answers",
+                queryset=Answer.objects.filter(
+                    question__slug__in=EMAIL_SLUGS + DOCUMENT_SLUGS
+                ).select_related("question"),
+            ))
+        )
+        for review in review_applicants(cohort_apps, include_reasons=False):
+            if any(previous.id == app.id for previous in review.submissions):
+                submission_history = review.submissions
+                for previous in submission_history:
+                    previous.review_detail_url = (
+                        reverse("admin_database_submission_detail", args=[previous.id])
+                        + "?" + urlencode({"next": back_url})
+                    )
+                break
+
     return render(
         request,
         "admin_dash/database_submission_detail.html",
-        {"app": app, "ordered_answers": ordered_answers},
+        {
+            "app": app,
+            "ordered_answers": ordered_answers,
+            "back_url": back_url,
+            "reason_labels": reason_labels,
+            "submission_history": submission_history,
+        },
     )
 
 

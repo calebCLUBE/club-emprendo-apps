@@ -1,10 +1,22 @@
 {% extends "admin/base_site.html" %}
 
-{% block title %}{{ track_label }} — combined · Database · Club Emprendo Admin{% endblock %}
+{% block title %}{{ track_label }}{% if selected_group_label %} — {{ selected_group_label }}{% endif %} · Database · Club Emprendo Admin{% endblock %}
 
 {% block content %}
 <div class="ce-workspace">
-@@CE_DBSUB_STYLE@@
+  <style>
+    .ce-review-tabs { display: flex; flex-wrap: wrap; gap: 9px; margin: 18px 0; }
+    .ce-review-tab { display: inline-flex; align-items: center; gap: 8px; padding: 10px 15px; border: 1px solid var(--ce-border-subtle); border-radius: 10px; color: var(--ce-text); background: #fff; font-weight: 700; text-decoration: none; }
+    .ce-review-tab.is-active { background: var(--ce-green-700); border-color: var(--ce-green-700); color: #fff; }
+    .ce-review-tab__count { font-variant-numeric: tabular-nums; opacity: .8; }
+    .ce-review-reasons { margin-top: 18px; }
+    .ce-review-reason { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(120px, 3fr) 70px; align-items: center; gap: 12px; padding: 9px 0; }
+    .ce-review-reason__bar { height: 11px; border-radius: 99px; background: var(--ce-border-subtle); overflow: hidden; }
+    .ce-review-reason__fill { height: 100%; border-radius: inherit; background: var(--ce-green-700); }
+    .ce-review-reason__count { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .ce-review-note { font-size: 12px; color: var(--ce-text-muted); }
+    @media (max-width: 700px) { .ce-review-reason { grid-template-columns: minmax(0, 1fr) 65px; } .ce-review-reason__bar { grid-column: 1 / -1; grid-row: 2; } }
+  </style>
 
   <nav class="ce-work-crumbs" aria-label="Breadcrumb">
     <a href="{% url 'admin_database' %}">Database</a>
@@ -15,8 +27,8 @@
   <header class="ce-work-header">
     <div class="ce-work-header__main">
       <p class="ce-work-eyebrow">New groups (combined)</p>
-      <h1 class="ce-work-title">{{ track_label }} — combined</h1>
-      <p class="ce-work-lede">Application 1 and Application 2 submissions from groups that use the combined application, newest first.</p>
+      <h1 class="ce-work-title">{{ track_label }}{% if selected_group_label %} — {{ selected_group_label }}{% else %} — combined{% endif %}</h1>
+      <p class="ce-work-lede">{% if review_enabled %}Personas que aplicaron a {{ selected_group_label }}. Cada persona se cuenta una vez; sus envíos originales siguen disponibles.{% else %}Application 1 and Application 2 submissions from groups that use the combined application, newest first.{% endif %}</p>
       <div class="ce-dbsub-meta">
         <span class="ce-work-badge ce-work-badge--outline">
           <svg class="ce-icon" aria-hidden="true"><use href="#ce-i-layers"></use></svg>{% if selected_group %}{{ selected_group_label }}{% else %}All groups{% endif %}
@@ -33,6 +45,36 @@
     </div>
   </header>
 
+  {% if review_enabled %}
+  <div class="ce-work-summary ce-dbsub-summary">
+    <div class="ce-work-stat">
+      <div class="ce-work-stat__label">Aplicantes únicas</div>
+      <div class="ce-work-stat__value">{{ review_summary.people }}</div>
+      <div class="ce-work-stat__detail">{{ review_summary.submissions }} envíos originales; {{ review_summary.ambiguous }} identidades ambiguas; {{ review_summary.unverified }} sin identificador</div>
+    </div>
+    <div class="ce-work-stat">
+      <div class="ce-work-stat__label">Aprobadas</div>
+      <div class="ce-work-stat__value">{{ review_summary.approved }} de {{ review_summary.people }}</div>
+      <div class="ce-work-stat__detail">{{ review_summary.approved_percent }}% de las aplicantes únicas</div>
+    </div>
+    <div class="ce-work-stat">
+      <div class="ce-work-stat__label">No aprobadas</div>
+      <div class="ce-work-stat__value">{{ review_summary.not_approved }}</div>
+      <div class="ce-work-stat__detail">Resultado del último envío de cada persona</div>
+    </div>
+    <div class="ce-work-stat">
+      <div class="ce-work-stat__label">Volvieron a aplicar y aprobaron</div>
+      <div class="ce-work-stat__value"><a href="{{ review_reapplied_url }}">{{ review_summary.reapplied_and_approved }}</a></div>
+      <div class="ce-work-stat__detail">De {{ review_summary.ever_rejected }} aplicantes con un rechazo previo</div>
+    </div>
+  </div>
+  <p class="ce-review-note">Envíos originales: {{ review_summary.submissions }} ({{ review_summary.raw_approved }} aprobados y {{ review_summary.raw_not_approved }} no aprobados). Los conteos de personas usan el último envío. “Tuvieron un rechazo” incluye a quienes aprobaron después; estos grupos se superponen. Las identidades ambiguas o sin identificador quedan separadas para revisión.</p>
+  <nav class="ce-review-tabs" aria-label="Estado de aprobación">
+    {% for tab in review_status_tabs %}
+      <a class="ce-review-tab{% if tab.active %} is-active{% endif %}" href="{{ tab.url }}" {% if tab.active %}aria-current="page"{% endif %}>{{ tab.label }} <span class="ce-review-tab__count">{{ tab.count }}</span></a>
+    {% endfor %}
+  </nav>
+  {% else %}
   <div class="ce-work-summary ce-dbsub-summary">
     <div class="ce-work-stat">
       <div class="ce-work-stat__label">
@@ -49,11 +91,12 @@
       <div class="ce-work-stat__detail">{% if selected_group %}en {{ selected_group_label }}{% else %}En todos los grupos combinados{% endif %}</div>
     </div>
   </div>
+  {% endif %}
 
   <form method="get" class="ce-work-filterbar ce-dbsub-filters" aria-label="Filter submissions">
     <div class="ce-work-toolbar">
       <div class="ce-work-field">
-        <label for="group_filter">Group</label>
+        <label for="group_filter">{% if review_enabled %}Corte{% else %}Group{% endif %}</label>
         <select id="group_filter" name="group" class="ce-work-input">
           <option value="">All groups</option>
           {% for item in group_option_items %}
@@ -63,6 +106,28 @@
           {% endfor %}
         </select>
       </div>
+      {% if review_enabled %}
+      <input type="hidden" name="approval" value="{{ approval_filter }}">
+      <div class="ce-work-field ce-dbsub-field--wide">
+        <label for="view_filter">Mostrar</label>
+        <select id="view_filter" name="view" class="ce-work-input">
+          <option value="people" {% if view_mode == "people" %}selected{% endif %}>Una fila por aplicante</option>
+          <option value="submissions" {% if view_mode == "submissions" %}selected{% endif %}>Todos los envíos originales</option>
+        </select>
+      </div>
+      {% if approval_filter == "not_approved" or approval_filter == "ever_rejected" %}
+      <div class="ce-work-field ce-dbsub-field--wide">
+        <label for="reason_filter">Motivo de no aprobación</label>
+        <select id="reason_filter" name="reason" class="ce-work-input">
+          <option value="">Todos los motivos</option>
+          {% for item in review_reason_options %}
+            <option value="{{ item.code }}" {% if reason_filter == item.code %}selected{% endif %}>{{ item.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      {% if reapplied_filter %}<input type="hidden" name="reapplied" value="1">{% endif %}
+      {% else %}
       <div class="ce-work-field ce-dbsub-field--wide">
         <label for="completion_filter">Completion</label>
         <select id="completion_filter" name="completion" class="ce-work-input">
@@ -86,25 +151,46 @@
           <option value="not_approved" {% if approval_filter == "not_approved" %}selected{% endif %}>Did not receive approval page</option>
         </select>
       </div>
+      {% endif %}
       <div class="ce-dbsub-filters__actions">
-        <button type="submit" class="ce-work-btn ce-work-btn--secondary">Apply</button>
-        <a class="ce-work-btn ce-work-btn--quiet" href="{% url 'admin_database_track_detail' track %}">Clear</a>
+        <button type="submit" class="ce-work-btn ce-work-btn--secondary">{% if review_enabled %}Aplicar{% else %}Apply{% endif %}</button>
+        <a class="ce-work-btn ce-work-btn--quiet" href="{% url 'admin_database_track_detail' track %}{% if review_enabled %}?group={{ selected_group }}{% endif %}">{% if review_enabled %}Limpiar{% else %}Clear{% endif %}</a>
       </div>
     </div>
+    {% if not review_enabled %}
     <p class="ce-work-hint ce-dbsub-filters__note">
       <svg class="ce-icon" aria-hidden="true"><use href="#ce-i-info"></use></svg>
       <span>Download CSV and Open Sheet include {% if selected_group %}{{ selected_group_label }} only{% else %}every group{% endif %}, and Open Sheet also applies the completion filter. The approval page filter only changes the list below.</span>
     </p>
+    {% else %}
+    <p class="ce-work-hint ce-dbsub-filters__note">Las vistas de la página cuentan personas. CSV y Sheet conservan todos los envíos originales para auditoría.</p>
+    {% endif %}
   </form>
+
+  {% if review_enabled and review_reason_rows %}
+  <section class="ce-work-panel ce-review-reasons" aria-labelledby="ce-review-reasons-title">
+    <div class="ce-work-panel__head"><h2 class="ce-work-panel__title" id="ce-review-reasons-title">¿Por qué no fueron aprobadas?</h2></div>
+    <div class="ce-work-panel__body">
+      {% for item in review_reason_rows %}
+        <div class="ce-review-reason">
+          <a href="{{ item.url }}">{{ item.label }}</a>
+          <div class="ce-review-reason__bar" aria-hidden="true"><div class="ce-review-reason__fill" style="width:{{ item.percent }}%"></div></div>
+          <span class="ce-review-reason__count">{{ item.count }}</span>
+        </div>
+      {% empty %}<p>No hay motivos de rechazo para este corte.</p>{% endfor %}
+      <p class="ce-review-note">Base: {{ review_reason_denominator }} aplicantes únicas {% if approval_filter == "ever_rejected" %}con al menos un envío no aprobado; se usa su rechazo más reciente{% else %}cuyo último envío no fue aprobado{% endif %}. Los motivos se reconstruyen de las respuestas guardadas y las reglas actuales del formulario. Una persona puede figurar en varios motivos; “motivo no identificable” indica datos insuficientes.</p>
+    </div>
+  </section>
+  {% endif %}
 
   <section class="ce-work-panel" aria-labelledby="ce-dbsub-list-title">
     <div class="ce-work-panel__head">
       <div>
         <h2 class="ce-work-panel__title" id="ce-dbsub-list-title">
           <svg class="ce-icon" aria-hidden="true"><use href="#ce-i-file-text"></use></svg>
-          Submissions <span class="ce-work-badge ce-dbsub-title-count">{{ apps|length }}</span>
+          {% if review_enabled and view_mode == "people" %}Aplicantes{% else %}Envíos{% endif %} <span class="ce-work-badge ce-dbsub-title-count">{{ apps|length }}</span>
         </h2>
-        <p class="ce-work-panel__hint">Newest first. Open a submission to see all of its answers.</p>
+        <p class="ce-work-panel__hint">{% if review_enabled %}Ordenadas por el envío más reciente. Abre una aplicante para revisar sus respuestas.{% else %}Newest first. Open a submission to see all of its answers.{% endif %}</p>
       </div>
     </div>
 
@@ -119,6 +205,7 @@
         <input type="hidden" name="scope_group" value="{{ selected_group }}">
       {% endif %}
 
+      {% if not review_enabled or view_mode == "submissions" %}
       <div class="ce-dbsub-bulkbar">
         <label class="ce-work-check">
           <input type="checkbox" data-select-all>
@@ -131,31 +218,33 @@
           Delete selected
         </button>
       </div>
+      {% endif %}
 
       <div class="ce-work-table-wrap ce-work-table-wrap--flush">
         <table class="ce-work-table ce-dbsub-table">
           <thead>
             <tr>
-              <th class="ce-dbsub-cell-check"><span class="ce-u-sr-only">Select</span></th>
+              {% if not review_enabled or view_mode == "submissions" %}<th class="ce-dbsub-cell-check"><span class="ce-u-sr-only">Select</span></th>{% endif %}
               <th class="ce-dbsub-cell-id">ID</th>
-              <th class="ce-dbsub-col-who">Applicant</th>
-              <th class="ce-dbsub-col-where">Group &amp; form</th>
-              <th>Submitted</th>
-              <th class="ce-dbsub-cell-status">Approval page</th>
+              <th class="ce-dbsub-col-who">{% if review_enabled %}Aplicante{% else %}Applicant{% endif %}</th>
+              <th class="ce-dbsub-col-where">{% if review_enabled %}Corte y formulario{% else %}Group &amp; form{% endif %}</th>
+              <th>{% if review_enabled %}Enviado{% else %}Submitted{% endif %}</th>
+              <th class="ce-dbsub-cell-status">{% if review_enabled %}Resultado{% else %}Approval page{% endif %}</th>
+              {% if review_enabled %}<th>Motivo e historial</th>{% endif %}
             </tr>
           </thead>
           <tbody>
             {% for a in apps %}
               <tr>
-                <td class="ce-dbsub-cell-check">
+                {% if not review_enabled or view_mode == "submissions" %}<td class="ce-dbsub-cell-check">
                   <label class="ce-dbsub-check">
                     <input type="checkbox" name="app_ids" value="{{ a.id }}" data-submission-checkbox>
                     <span class="ce-u-sr-only">Select submission #{{ a.id }}</span>
                   </label>
-                </td>
+                </td>{% endif %}
                 <td class="ce-dbsub-cell-id"><span class="ce-work-mono">#{{ a.id }}</span></td>
                 <td class="ce-dbsub-cell-who">
-                  <a class="ce-dbsub-name" href="{% url 'admin_database_submission_detail' a.id %}">{% if a.name %}{{ a.name }}{% else %}Unnamed applicant{% endif %}</a>
+                  <a class="ce-dbsub-name" href="{% if review_enabled %}{{ a.review_detail_url }}{% else %}{% url 'admin_database_submission_detail' a.id %}{% endif %}">{% if a.name %}{{ a.name }}{% else %}Unnamed applicant{% endif %}</a>
                   <div class="ce-work-table__sub">{{ a.email }}</div>
                 </td>
                 <td class="ce-dbsub-cell-where">
@@ -164,8 +253,16 @@
                 </td>
                 <td class="ce-dbsub-cell-when">{{ a.created_at }}</td>
                 <td class="ce-dbsub-cell-status">
-                  {% if a.approved_for_grading %}<span class="ce-work-status">Approved page</span>{% else %}<span class="ce-work-status ce-work-status--warning">Not approved</span>{% endif %}
+                  {% if a.approved_for_grading %}<span class="ce-work-status">{% if review_enabled %}Aprobada{% else %}Approved page{% endif %}</span>{% else %}<span class="ce-work-status ce-work-status--warning">{% if review_enabled %}No aprobada{% else %}Not approved{% endif %}</span>{% endif %}
                 </td>
+                {% if review_enabled %}<td>
+                  {% if a.review_recovered %}<span class="ce-work-status">Antes no aprobada</span>{% endif %}
+                  {% if not a.approved_for_grading %}{% for label in a.review_reason_labels %}<div class="ce-review-note">{{ label }}</div>{% endfor %}{% endif %}
+                  {% if a.approved_for_grading and approval_filter == "ever_rejected" %}{% for label in a.review_historical_reason_labels %}<div class="ce-review-note">Antes: {{ label }}</div>{% endfor %}{% endif %}
+                  {% if a.review_attempt_count > 1 %}<div class="ce-review-note">{{ a.review_attempt_count }} envíos</div>{% endif %}
+                  {% if a.review_ambiguous %}<div class="ce-review-note">Identidad por revisar</div>{% endif %}
+                  {% if a.review_unverified %}<div class="ce-review-note">Sin identificador para comparar</div>{% endif %}
+                </td>{% endif %}
               </tr>
             {% endfor %}
           </tbody>

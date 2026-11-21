@@ -130,8 +130,9 @@
               <ul class="ce-db-rows">
                 <li class="ce-db-row">
                   <a class="ce-db-row__main" href="{% url 'admin_database_track_detail' 'E' %}?group={{ block.group.number }}">
-                    Emprendedoras — combined <span class="ce-work-badge ce-work-badge--pink">{{ block.track_counts.E|default:0 }}</span>
+                    Emprendedoras — combined <span class="ce-work-badge ce-work-badge--pink">{{ block.track_counts.E|default:0 }} aplicantes</span>
                   </a>
+                  <span class="ce-db-row__meta">{{ block.raw_track_counts.E|default:0 }} envíos</span>
                   <span class="ce-db-row__links">
                     <a class="ce-work-btn ce-work-btn--quiet ce-work-btn--sm" href="{% url 'admin_database_track_sheet' 'E' %}?group={{ block.group.number }}">Sheet</a>
                     <a class="ce-work-btn ce-work-btn--quiet ce-work-btn--sm" href="{% url 'admin_database_track_master_csv' 'E' %}?group={{ block.group.number }}">CSV</a>
@@ -139,8 +140,9 @@
                 </li>
                 <li class="ce-db-row">
                   <a class="ce-db-row__main" href="{% url 'admin_database_track_detail' 'M' %}?group={{ block.group.number }}">
-                    Mentoras — combined <span class="ce-work-badge ce-work-badge--purple">{{ block.track_counts.M|default:0 }}</span>
+                    Mentoras — combined <span class="ce-work-badge ce-work-badge--purple">{{ block.track_counts.M|default:0 }} aplicantes</span>
                   </a>
+                  <span class="ce-db-row__meta">{{ block.raw_track_counts.M|default:0 }} envíos</span>
                   <span class="ce-db-row__links">
                     <a class="ce-work-btn ce-work-btn--quiet ce-work-btn--sm" href="{% url 'admin_database_track_sheet' 'M' %}?group={{ block.group.number }}">Sheet</a>
                     <a class="ce-work-btn ce-work-btn--quiet ce-work-btn--sm" href="{% url 'admin_database_track_master_csv' 'M' %}?group={{ block.group.number }}">CSV</a>
@@ -189,8 +191,9 @@
             <ul class="ce-db-rows">
               <li class="ce-db-row">
                 <a class="ce-db-row__main" href="{% url 'admin_database_track_detail' 'E' %}">
-                  Emprendedoras — combined <span class="ce-work-badge ce-work-badge--pink">{{ combined_track_counts.E|default:0 }}</span>
+                  Emprendedoras — combined <span class="ce-work-badge ce-work-badge--pink">{{ combined_track_counts.E|default:0 }} por corte</span>
                 </a>
+                <span class="ce-db-row__meta">{{ combined_raw_counts.E|default:0 }} envíos</span>
                 <span class="ce-db-row__links">
                   <a class="ce-work-btn ce-work-btn--quiet ce-work-btn--sm" href="{% url 'admin_database_track_sheet' 'E' %}">Sheet</a>
                   <a class="ce-work-btn ce-work-btn--quiet ce-work-btn--sm" href="{% url 'admin_database_track_master_csv' 'E' %}">CSV</a>
@@ -198,8 +201,9 @@
               </li>
               <li class="ce-db-row">
                 <a class="ce-db-row__main" href="{% url 'admin_database_track_detail' 'M' %}">
-                  Mentoras — combined <span class="ce-work-badge ce-work-badge--purple">{{ combined_track_counts.M|default:0 }}</span>
+                  Mentoras — combined <span class="ce-work-badge ce-work-badge--purple">{{ combined_track_counts.M|default:0 }} por corte</span>
                 </a>
+                <span class="ce-db-row__meta">{{ combined_raw_counts.M|default:0 }} envíos</span>
                 <span class="ce-db-row__links">
                   <a class="ce-work-btn ce-work-btn--quiet ce-work-btn--sm" href="{% url 'admin_database_track_sheet' 'M' %}">Sheet</a>
                   <a class="ce-work-btn ce-work-btn--quiet ce-work-btn--sm" href="{% url 'admin_database_track_master_csv' 'M' %}">CSV</a>

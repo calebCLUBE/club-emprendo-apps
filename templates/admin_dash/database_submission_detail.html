@@ -72,19 +72,44 @@
       </div>
     </div>
     <div class="ce-work-actions">
-      <a class="ce-work-btn ce-work-btn--secondary" href="{% url 'admin_database_form_detail' app.form.slug %}">
-        <svg class="ce-icon" aria-hidden="true"><use href="#ce-i-arrow-left"></use></svg>Back to form
+      <a class="ce-work-btn ce-work-btn--secondary" href="{{ back_url }}">
+        <svg class="ce-icon" aria-hidden="true"><use href="#ce-i-arrow-left"></use></svg>Back to results
       </a>
       <form method="post"
             action="{% url 'admin_delete_submission' app.id %}"
             onsubmit="return confirm('¿Eliminar esta submission por completo? Esto borrará las respuestas y no se puede deshacer.');">
         {% csrf_token %}
+        <input type="hidden" name="next" value="{{ back_url }}">
         <button type="submit" class="ce-work-btn ce-work-btn--danger-soft">
           <svg class="ce-icon" aria-hidden="true"><use href="#ce-i-trash"></use></svg>Delete submission
         </button>
       </form>
     </div>
   </header>
+
+  <section class="ce-work-panel" style="margin-bottom: 18px;">
+    <div class="ce-work-panel__head"><h2 class="ce-work-panel__title">Resultado de este envío</h2></div>
+    <div class="ce-work-panel__body">
+      {% if app.approved_for_grading %}
+        <p><span class="ce-work-status">Aprobada</span></p>
+      {% else %}
+        <p><span class="ce-work-status ce-work-status--warning">No aprobada</span></p>
+        <ul>{% for label in reason_labels %}<li>{{ label }}</li>{% endfor %}</ul>
+        <p class="ce-work-muted">Motivo reconstruido de las respuestas guardadas y las reglas actuales del formulario.</p>
+      {% endif %}
+      {% if submission_history|length > 1 %}
+        <h3>Otros envíos de esta aplicante en el corte</h3>
+        <ul>
+          {% for previous in submission_history %}
+            <li>
+              {% if previous.id == app.id %}Este envío{% else %}<a href="{{ previous.review_detail_url }}">Envío #{{ previous.id }}</a>{% endif %}
+              · {{ previous.created_at }} · {% if previous.approved_for_grading %}Aprobada{% else %}No aprobada{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  </section>
 
   <section class="ce-work-panel">
     <div class="ce-work-panel__head">

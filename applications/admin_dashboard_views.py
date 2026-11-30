@@ -38,6 +38,7 @@ from .application_review import (
     DOCUMENT_SLUGS,
     EMAIL_SLUGS,
     IDEA_SLUGS,
+    group_cohort_key,
     possible_venture_reapplication_matches,
     venture_reapplication_matches,
 )
@@ -5310,14 +5311,24 @@ def venture_reapplications(request):
     report = _venture_reapplication_report_for_year(year)
     matches = report["confirmed"]
     possible = report["possible"]
-    by_group = Counter(row["group_number"] for row in matches)
-    group_rows = [
+    by_cohort = Counter(row["cohort_key"] for row in matches)
+    cohort_groups = defaultdict(list)
+    for group in FormGroup.objects.all():
+        cohort_groups[group_cohort_key(group)].append(group.number)
+    def cohort_sort_key(item):
+        key = item[0]
+        if len(key) == 5:
+            start_day, start_month, start_year, _end_month, _end_year = key
+            return (start_year, _month_name_to_number(start_month) or 0, start_day)
+        return (0, 0, key[0])
+
+    cohort_rows = [
         {
-            "number": number,
-            "label": next((row["group_label"] for row in matches if row["group_number"] == number and row["group_label"]), ""),
+            "label": next(row["cohort_label"] for row in matches if row["cohort_key"] == key),
+            "group_numbers": sorted(cohort_groups.get(key, [])),
             "count": count,
         }
-        for number, count in sorted(by_group.items())
+        for key, count in sorted(by_cohort.items(), key=cohort_sort_key)
     ]
     return render(request, "admin_dash/venture_reapplications.html", {
         "year": year,
@@ -5326,7 +5337,7 @@ def venture_reapplications(request):
         "matches": matches,
         "possible_count": len(possible),
         "possible_matches": possible,
-        "group_rows": group_rows,
+        "cohort_rows": cohort_rows,
     })
 
 

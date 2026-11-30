@@ -6,7 +6,7 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Callable, Iterable
 
 from .a1_eligibility import criterion_passes
 
@@ -189,19 +189,25 @@ class ApplicantReview:
         return bool(self.historical_reasons)
 
 
-def review_applicants(apps: Iterable, *, include_reasons: bool = True) -> list[ApplicantReview]:
+def review_applicants(
+    apps: Iterable,
+    *,
+    include_reasons: bool = True,
+    scope_for_app: Callable | None = None,
+) -> list[ApplicantReview]:
     """Group attempts within one cohort and role, conservatively.
 
     A document links changed email addresses. An email links records only when
     it has one document and one recognizable name; conflicting identifiers are
     kept separate and marked for review. A name alone never merges records.
     """
+    scope_for_app = scope_for_app or _scope
     records = []
     email_docs: dict[tuple[str, str], set[str]] = defaultdict(set)
     email_names: dict[tuple[str, str], set[str]] = defaultdict(set)
     for app in apps:
         answers = _answers(app)
-        scope = _scope(app)
+        scope = scope_for_app(app)
         email = _email(_first(answers, EMAIL_SLUGS) or app.email)
         document = _document(_first(answers, DOCUMENT_SLUGS))
         name = _name(app.name)
@@ -316,12 +322,38 @@ def _entrepreneur_cohort_apps(apps: Iterable) -> list:
     ]
 
 
+def group_cohort_key(group) -> tuple[int, str, int, str, int]:
+    """Match the stored start day/month/year and end month/year."""
+    return (
+        int(group.start_day),
+        _plain(group.start_month),
+        int(group.year),
+        _plain(group.end_month),
+        int(group.end_year or group.year),
+    )
+
+
+def _cohort_scope(app) -> str:
+    group = getattr(getattr(app, "form", None), "group", None)
+    return f"cohort:{group_cohort_key(group)}" if group is not None else _scope(app)
+
+
 def _venture_match_row(first, later, first_answer: str, later_answer: str, *, ambiguous: bool) -> dict:
-    group = getattr(first.form, "group", None)
-    group_number = group.number if group else int(re.match(r"G(\d+)_", first.form.slug, re.I).group(1))
+    first_group = getattr(first.form, "group", None)
+    later_group = getattr(later.form, "group", None)
+    first_group_number = first_group.number if first_group else int(re.match(r"G(\d+)_", first.form.slug, re.I).group(1))
+    later_group_number = later_group.number if later_group else int(re.match(r"G(\d+)_", later.form.slug, re.I).group(1))
+    cohort_key = group_cohort_key(first_group) if first_group else (first_group_number,)
+    cohort_label = (
+        f"{first_group.start_day} {first_group.start_month} {first_group.year} – "
+        f"{first_group.end_month} {first_group.end_year or first_group.year}"
+        if first_group else f"Group {first_group_number} (dates unavailable)"
+    )
     return {
-        "group_number": group_number,
-        "group_label": (group.custom_name or "").strip() if group else "",
+        "cohort_key": cohort_key,
+        "cohort_label": cohort_label,
+        "first_group_number": first_group_number,
+        "later_group_number": later_group_number,
         "name": first.name or later.name,
         "email": first.email or later.email,
         "first": first,
@@ -350,7 +382,9 @@ def venture_reapplication_matches(apps: Iterable) -> list[dict]:
     """
     entrepreneur_apps = _entrepreneur_cohort_apps(apps)
     matches = []
-    for review in review_applicants(entrepreneur_apps, include_reasons=False):
+    for review in review_applicants(
+        entrepreneur_apps, include_reasons=False, scope_for_app=_cohort_scope,
+    ):
         attempts = sorted(review.submissions, key=lambda app: (app.created_at, app.id))
         first = attempts[0]
         first_answer = _venture_age_answer(first)
@@ -364,7 +398,7 @@ def venture_reapplication_matches(apps: Iterable) -> list[dict]:
             first, later, first_answer[1], later_answer[1],
             ambiguous=review.ambiguous_identity,
         ))
-    return sorted(matches, key=lambda row: (row["group_number"], row["first"].created_at, row["first"].id))
+    return sorted(matches, key=lambda row: (row["cohort_key"], row["first"].created_at, row["first"].id))
 
 
 def possible_venture_reapplication_matches(apps: Iterable, confirmed: Iterable[dict]) -> list[dict]:
@@ -374,7 +408,7 @@ def possible_venture_reapplication_matches(apps: Iterable, confirmed: Iterable[d
     for app in _entrepreneur_cohort_apps(apps):
         email = _email(_first(_answers(app), EMAIL_SLUGS) or app.email)
         if email:
-            by_email_and_cohort[(_scope(app), email)].append(app)
+            by_email_and_cohort[(_cohort_scope(app), email)].append(app)
 
     possible = []
     for attempts in by_email_and_cohort.values():
@@ -392,4 +426,4 @@ def possible_venture_reapplication_matches(apps: Iterable, confirmed: Iterable[d
         possible.append(_venture_match_row(
             first, later, first_answer[1], later_answer[1], ambiguous=True,
         ))
-    return sorted(possible, key=lambda row: (row["group_number"], row["first"].created_at, row["first"].id))
+    return sorted(possible, key=lambda row: (row["cohort_key"], row["first"].created_at, row["first"].id))

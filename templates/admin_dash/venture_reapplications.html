@@ -15,6 +15,7 @@
       <p class="ce-work-eyebrow">Emprendedoras · calendar year {{ year }}</p>
       <h1 class="ce-work-title">Idea answer changed on reapplication</h1>
       <p class="ce-work-lede">Applicants whose first application in a cohort answered “Solo tengo una idea de emprendimiento” or the equivalent idea choice for venture age, followed by another application in that cohort with a different, nonblank venture-age choice.</p>
+      <p class="ce-work-muted">A group is one numbered group. A cohort combines groups with the same recorded start day, month and year, and the same end month and year. The two applications may belong to different groups in that cohort.</p>
     </div>
   </header>
 
@@ -36,10 +37,10 @@
         <div class="ce-work-stat">
           <div class="ce-work-stat__label">Possible matches to review</div>
           <div class="ce-work-stat__value">{{ possible_count }}</div>
-          <div class="ce-work-stat__detail">Same email and cohort, with an identity conflict; excluded from the confirmed count.</div>
+          <div class="ce-work-stat__detail">Same email and date-matched cohort, with an identity conflict; excluded from the confirmed count.</div>
         </div>
       </div>
-      <p class="ce-work-muted">The count uses saved venture-age answers, regardless of approval status. Autosaved drafts are excluded. Applicant identity is matched by document when available, then email within the cohort; conflicting names or documents are kept separate, so uncertain pairs are excluded from this count. Admin imports and copies can also create application records, and older records do not identify their source. {% if ambiguous_count %}{{ ambiguous_count }} included match{{ ambiguous_count|pluralize:"es" }} have an identity conflict and are marked below for review.{% endif %}</p>
+      <p class="ce-work-muted">The count uses saved venture-age answers, regardless of approval status. Autosaved drafts are excluded. Applicant identity is matched by document when available, then email within the cohort; conflicting names or documents are kept separate, so uncertain pairs are excluded from this count. Cohort membership uses each group's currently stored dates. Admin imports and copies can also create application records, and older records do not identify their source. {% if ambiguous_count %}{{ ambiguous_count }} included match{{ ambiguous_count|pluralize:"es" }} have an identity conflict and are marked below for review.{% endif %}</p>
     </div>
   </section>
 
@@ -48,12 +49,12 @@
       <h2 class="ce-work-section-title">By cohort</h2>
       <div class="ce-work-table-wrap">
       <table class="ce-work-table">
-        <thead><tr><th>Cohort</th><th>Applicants</th></tr></thead>
+        <thead><tr><th>Cohort dates</th><th>Groups</th><th>Applicants</th></tr></thead>
         <tbody>
-          {% for row in group_rows %}
-            <tr><td>{% if row.label %}{{ row.label }}{% else %}Group {{ row.number }}{% endif %}</td><td>{{ row.count }}</td></tr>
+          {% for row in cohort_rows %}
+            <tr><td>{{ row.label }}</td><td>{% for number in row.group_numbers %}{{ number }}{% if not forloop.last %}, {% endif %}{% endfor %}</td><td>{{ row.count }}</td></tr>
           {% empty %}
-            <tr><td colspan="2">No matching applicants for {{ year }}.</td></tr>
+            <tr><td colspan="3">No matching applicants for {{ year }}.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -66,17 +67,18 @@
       <h2 class="ce-work-section-title">Matching application records</h2>
       <div class="ce-work-table-wrap">
       <table class="ce-work-table">
-        <thead><tr><th>Applicant</th><th>Cohort</th><th>First application and answer</th><th>Later application and answer</th></tr></thead>
+        <thead><tr><th>Applicant</th><th>Cohort dates</th><th>Group path</th><th>First application and answer</th><th>Later application and answer</th></tr></thead>
         <tbody>
           {% for row in matches %}
             <tr>
               <td>{{ row.name|default:"Unnamed applicant" }}<div class="ce-work-table__sub">{{ row.email }}</div>{% if row.ambiguous_identity %}<div class="ce-work-table__sub">Identity needs review</div>{% endif %}</td>
-              <td>{% if row.group_label %}{{ row.group_label }}{% else %}Group {{ row.group_number }}{% endif %}</td>
+              <td>{{ row.cohort_label }}</td>
+              <td>Group {{ row.first_group_number }} → Group {{ row.later_group_number }}</td>
               <td><a href="{% url 'admin_database_submission_detail' row.first.id %}">#{{ row.first.id }}</a><div class="ce-work-table__sub">{{ row.first_answer }}</div><div class="ce-work-table__sub">{{ row.first.created_at }}</div></td>
               <td><a href="{% url 'admin_database_submission_detail' row.later.id %}">#{{ row.later.id }}</a><div class="ce-work-table__sub">{{ row.later_answer }}</div><div class="ce-work-table__sub">{{ row.later.created_at }}</div></td>
             </tr>
           {% empty %}
-            <tr><td colspan="4">No matching application records for {{ year }}.</td></tr>
+            <tr><td colspan="5">No matching application records for {{ year }}.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -88,15 +90,16 @@
   <section class="ce-work-panel">
     <div class="ce-work-panel__body">
       <h2 class="ce-work-section-title">Possible matches requiring identity review</h2>
-      <p class="ce-work-muted">These records share an email and cohort, but their saved names or documents do not support a confident person match. Review both applications before adding anyone to the confirmed count.</p>
+      <p class="ce-work-muted">These records share an email and cohort dates, but their saved names or documents do not support a confident person match. Review both applications before adding anyone to the confirmed count.</p>
       <div class="ce-work-table-wrap">
       <table class="ce-work-table">
-        <thead><tr><th>First applicant details</th><th>Cohort</th><th>First idea answer</th><th>Later age answer</th></tr></thead>
+        <thead><tr><th>First applicant details</th><th>Cohort dates</th><th>Group path</th><th>First idea answer</th><th>Later age answer</th></tr></thead>
         <tbody>
           {% for row in possible_matches %}
             <tr>
               <td>{{ row.first.name|default:"Unnamed applicant" }}<div class="ce-work-table__sub">{{ row.first.email }}</div><div class="ce-work-table__sub">Later name: {{ row.later.name|default:"Unnamed applicant" }}</div></td>
-              <td>{% if row.group_label %}{{ row.group_label }}{% else %}Group {{ row.group_number }}{% endif %}</td>
+              <td>{{ row.cohort_label }}</td>
+              <td>Group {{ row.first_group_number }} → Group {{ row.later_group_number }}</td>
               <td><a href="{% url 'admin_database_submission_detail' row.first.id %}">#{{ row.first.id }}</a><div class="ce-work-table__sub">{{ row.first_answer }}</div><div class="ce-work-table__sub">{{ row.first.created_at }}</div></td>
               <td><a href="{% url 'admin_database_submission_detail' row.later.id %}">#{{ row.later.id }}</a><div class="ce-work-table__sub">{{ row.later_answer }}</div><div class="ce-work-table__sub">{{ row.later.created_at }}</div></td>
             </tr>

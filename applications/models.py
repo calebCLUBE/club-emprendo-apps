@@ -14,7 +14,8 @@ EMAIL_TEMPLATE_PLACEHOLDERS_HELP = (
 
 class FormGroup(models.Model):
     """
-    Represents a cohort/group like 'Group 6', with dates used for #(month)/#(year) placeholders.
+    Represents one numbered group. Groups sharing start and end schedule fields
+    form a cohort; these dates also fill #(month)/#(year) placeholders.
     """
     number = models.PositiveIntegerField(unique=True)
     start_day = models.PositiveIntegerField(default=1)

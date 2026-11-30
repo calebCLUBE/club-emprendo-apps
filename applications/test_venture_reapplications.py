@@ -45,13 +45,13 @@ class VentureReapplicationReportTests(TestCase):
             field_type=Question.CHOICE, position=2,
         )
 
-    def submit(self, name, email, at, *, age="", active="", form=None, approved=False):
+    def submit(self, name, email, at, *, age="", active="", form=None, age_question=None, approved=False):
         app = Application.objects.create(
             form=form or self.form, name=name, email=email,
             approved_for_grading=approved,
         )
         if age:
-            Answer.objects.create(application=app, question=self.age, value=age)
+            Answer.objects.create(application=app, question=age_question or self.age, value=age)
         if active:
             Answer.objects.create(application=app, question=self.active, value=active)
         Application.objects.filter(pk=app.pk).update(created_at=timezone.make_aware(datetime.fromisoformat(at)))
@@ -94,6 +94,23 @@ class VentureReapplicationReportTests(TestCase):
         renamed_later = self.submit("Other Name", "renamed@example.com", "2026-06-13T09:00:00", age="0-1-ano")
         Answer.objects.create(application=renamed_later, question=document_question, value="333")
 
+        same_cohort_group = FormGroup.objects.create(
+            number=20, start_day=1, start_month="enero", end_month="marzo", year=2026,
+        )
+        same_cohort_form = FormDefinition.objects.create(
+            slug="G20_E_A1", name="Emprendedoras", group=same_cohort_group,
+        )
+        same_cohort_age = Question.objects.create(
+            form=same_cohort_form, slug="comment", text="Edad del emprendimiento",
+            field_type=Question.CHOICE,
+        )
+        Choice.objects.create(question=same_cohort_age, value="0-1-ano", label="0-1 año")
+        self.submit("Across Groups", "across@example.com", "2026-02-14T09:00:00", age="solo-tengo-una-idea-de-emprendimiento")
+        across_later = self.submit(
+            "Across Groups", "across@example.com", "2026-02-15T09:00:00",
+            form=same_cohort_form, age="0-1-ano", age_question=same_cohort_age,
+        )
+
         other_group = FormGroup.objects.create(
             number=19, start_month="junio", end_month="agosto", year=2026,
         )
@@ -105,16 +122,44 @@ class VentureReapplicationReportTests(TestCase):
 
         response = self.client.get(reverse("admin_venture_reapplications"), {"year": 2026})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["count"], 1)
+        self.assertEqual(response.context["count"], 2)
         self.assertEqual(response.context["possible_count"], 2)
-        self.assertEqual(response.context["group_rows"], [{"number": 18, "label": "", "count": 1}])
+        self.assertEqual(response.context["cohort_rows"], [{
+            "label": "1 enero 2026 – marzo 2026", "group_numbers": [18, 20], "count": 2,
+        }])
         self.assertEqual(response.context["matches"][0]["first"].id, first.id)
         self.assertEqual(response.context["matches"][0]["later"].id, later.id)
+        self.assertEqual(response.context["matches"][1]["later"].id, across_later.id)
+        self.assertEqual(response.context["matches"][1]["first_group_number"], 18)
+        self.assertEqual(response.context["matches"][1]["later_group_number"], 20)
         self.assertEqual(response.context["matches"][0]["first_answer"], "Solo tengo una idea de emprendimiento")
         self.assertEqual(response.context["matches"][0]["later_answer"], "0-1 año")
         self.assertContains(response, reverse("admin_database_submission_detail", args=[first.id]))
         self.assertContains(response, reverse("admin_database_submission_detail", args=[later.id]))
+        self.assertContains(response, "Group 18 → Group 20")
         self.assertNotContains(response, "Unknown First")
+
+    def test_groups_with_different_end_months_are_different_cohorts(self):
+        other_group = FormGroup.objects.create(
+            number=21, start_day=1, start_month="enero", end_month="abril", year=2026,
+        )
+        other_form = FormDefinition.objects.create(
+            slug="G21_E_A1", name="Emprendedoras", group=other_group,
+        )
+        other_age = Question.objects.create(
+            form=other_form, slug="comment", text="Edad del emprendimiento",
+            field_type=Question.CHOICE,
+        )
+        Choice.objects.create(question=other_age, value="0-1-ano", label="0-1 año")
+        self.submit("Different Cohort", "different@example.com", "2026-01-10T09:00:00", age="solo-tengo-una-idea-de-emprendimiento")
+        self.submit(
+            "Different Cohort", "different@example.com", "2026-01-11T09:00:00",
+            form=other_form, age="0-1-ano", age_question=other_age,
+        )
+
+        response = self.client.get(reverse("admin_venture_reapplications"), {"year": 2026})
+        self.assertEqual(response.context["count"], 0)
+        self.assertEqual(response.context["possible_count"], 0)
 
     def test_legacy_age_choices_and_reused_industry_slug(self):
         legacy_form = FormDefinition.objects.create(

@@ -8,7 +8,7 @@ import textwrap
 import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 
 from babel import Locale
@@ -18,7 +18,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db import DatabaseError, connection as db_connection
-from django.db.models import Avg, Count, Min, Q, Sum
+from django.db.models import Avg, Count, Min, Prefetch, Q, Sum
 from django.db.models.functions import TruncDay, TruncMonth, TruncWeek
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -34,7 +34,15 @@ from .admin_views import (
     _load_database_encuestas_grid,
     _month_name_to_number,
 )
+from .application_review import (
+    DOCUMENT_SLUGS,
+    EMAIL_SLUGS,
+    IDEA_SLUGS,
+    possible_venture_reapplication_matches,
+    venture_reapplication_matches,
+)
 from .models import (
+    Answer,
     Application,
     ApplicationDraft,
     DropboxSignWebhookEvent,
@@ -5226,6 +5234,9 @@ def applications_dashboard(request):
         .order_by("-created_at", "-id")[:recent_n]
     )
 
+    venture_report_year = timezone.localdate(timezone=BOGOTA_TIMEZONE).year
+    venture_report = _venture_reapplication_report_for_year(venture_report_year)
+
     context = {
         "date_from": date_from.isoformat() if date_from else "",
         "date_to": date_to.isoformat() if date_to else "",
@@ -5258,8 +5269,65 @@ def applications_dashboard(request):
         "form_rows": form_rows,
         "group_summary_rows": group_summary_rows,
         "recent_apps": recent_apps,
+        "venture_report_year": venture_report_year,
+        "venture_reapplication_count": len(venture_report["confirmed"]),
+        "venture_possible_count": len(venture_report["possible"]),
     }
     return render(request, "admin_dash/applications_dashboard.html", context)
+
+
+def _venture_reapplication_report_for_year(year: int) -> dict[str, list[dict]]:
+    year_start = datetime(year, 1, 1, tzinfo=BOGOTA_TIMEZONE)
+    next_year_start = datetime(year + 1, 1, 1, tzinfo=BOGOTA_TIMEZONE)
+    relevant_answers = (
+        Answer.objects.filter(
+            Q(question__slug__in=EMAIL_SLUGS + DOCUMENT_SLUGS + IDEA_SLUGS)
+            | Q(question__text__icontains="Edad del emprendimiento")
+        )
+        .select_related("question")
+        .prefetch_related("question__choices")
+    )
+    apps = (
+        Application.objects.filter(created_at__gte=year_start, created_at__lt=next_year_start)
+        .filter(Q(form__slug__iendswith="E_A1") | Q(form__slug__iendswith="E_A2"))
+        .filter(Q(form__group__isnull=False) | Q(form__slug__iregex=r"^G[0-9]+_E_A[12]$"))
+        .select_related("form", "form__group")
+        .prefetch_related(Prefetch("answers", queryset=relevant_answers))
+    )
+    apps = list(apps)
+    confirmed = venture_reapplication_matches(apps)
+    return {
+        "confirmed": confirmed,
+        "possible": possible_venture_reapplication_matches(apps, confirmed),
+    }
+
+
+@staff_member_required
+def venture_reapplications(request):
+    current_year = timezone.localdate(timezone=BOGOTA_TIMEZONE).year
+    raw_year = (request.GET.get("year") or "").strip()
+    year = int(raw_year) if raw_year.isdigit() and 2000 <= int(raw_year) <= 2100 else current_year
+    report = _venture_reapplication_report_for_year(year)
+    matches = report["confirmed"]
+    possible = report["possible"]
+    by_group = Counter(row["group_number"] for row in matches)
+    group_rows = [
+        {
+            "number": number,
+            "label": next((row["group_label"] for row in matches if row["group_number"] == number and row["group_label"]), ""),
+            "count": count,
+        }
+        for number, count in sorted(by_group.items())
+    ]
+    return render(request, "admin_dash/venture_reapplications.html", {
+        "year": year,
+        "count": len(matches),
+        "ambiguous_count": sum(row["ambiguous_identity"] for row in matches),
+        "matches": matches,
+        "possible_count": len(possible),
+        "possible_matches": possible,
+        "group_rows": group_rows,
+    })
 
 
 # Categorical slots validated for neighboring slices (incl. wrap-around) on white.

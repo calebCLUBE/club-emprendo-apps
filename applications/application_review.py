@@ -269,3 +269,127 @@ def review_counts(reviews: Iterable[ApplicantReview]) -> dict:
         "reasons": reasons,
         "historical_reasons": historical_reasons,
     }
+
+
+def _venture_age_answer(app) -> tuple[str, str] | None:
+    """Identify an idea or established-age choice in the venture-age question."""
+    for answer in app.answers.all():
+        question = answer.question
+        slug = str(question.slug or "").strip().lower()
+        title = _plain(question.text)
+        value = _plain(answer.value).replace("-", " ").replace("_", " ")
+        if not value:
+            continue
+        is_age_question = slug in {"business_age", "edad_del_emprendimiento", "business_stage"} or (
+            "edad del emprendimiento" in title
+        )
+        if not is_age_question:
+            continue
+        choice_label = next(
+            (
+                choice.label
+                for choice in question.choices.all()
+                if _plain(choice.value).replace("-", " ").replace("_", " ") == value
+            ),
+            "",
+        )
+        label = choice_label or str(answer.value).strip()
+        meaning = _plain(label).replace("-", " ").replace("_", " ")
+        if "idea" in meaning:
+            return ("idea", label)
+        if re.search(r"\b(ano|anos|year|years|mes|meses)\b", meaning) or re.fullmatch(
+            r"(?:lt|gt)?\s*\d+(?:\s*\d+)?\s*y", meaning
+        ):
+            return ("age", label)
+
+    return None
+
+
+def _entrepreneur_cohort_apps(apps: Iterable) -> list:
+    return [
+        app for app in apps
+        if re.search(r"(?:^|_)E_A[12]$", str(app.form.slug or ""), re.I)
+        and (
+            getattr(app.form, "group_id", None)
+            or re.match(r"G\d+_", str(app.form.slug or ""), re.I)
+        )
+    ]
+
+
+def _venture_match_row(first, later, first_answer: str, later_answer: str, *, ambiguous: bool) -> dict:
+    group = getattr(first.form, "group", None)
+    group_number = group.number if group else int(re.match(r"G(\d+)_", first.form.slug, re.I).group(1))
+    return {
+        "group_number": group_number,
+        "group_label": (group.custom_name or "").strip() if group else "",
+        "name": first.name or later.name,
+        "email": first.email or later.email,
+        "first": first,
+        "first_answer": first_answer,
+        "later": later,
+        "later_answer": later_answer,
+        "ambiguous_identity": ambiguous,
+    }
+
+
+def _later_age_answer(attempts: list, first) -> tuple | None:
+    for app in attempts[1:]:
+        if app.created_at <= first.created_at:
+            continue
+        age_answer = _venture_age_answer(app)
+        if age_answer and age_answer[0] == "age":
+            return (app, age_answer)
+    return None
+
+
+def venture_reapplication_matches(apps: Iterable) -> list[dict]:
+    """Find one idea-to-different-age-answer transition per person and cohort.
+
+    The input must contain submissions from one calendar year. A first attempt
+    with no explicit venture-age answer cannot establish an initial status.
+    """
+    entrepreneur_apps = _entrepreneur_cohort_apps(apps)
+    matches = []
+    for review in review_applicants(entrepreneur_apps, include_reasons=False):
+        attempts = sorted(review.submissions, key=lambda app: (app.created_at, app.id))
+        first = attempts[0]
+        first_answer = _venture_age_answer(first)
+        if not first_answer or first_answer[0] != "idea":
+            continue
+        later_pair = _later_age_answer(attempts, first)
+        if later_pair is None:
+            continue
+        later, later_answer = later_pair
+        matches.append(_venture_match_row(
+            first, later, first_answer[1], later_answer[1],
+            ambiguous=review.ambiguous_identity,
+        ))
+    return sorted(matches, key=lambda row: (row["group_number"], row["first"].created_at, row["first"].id))
+
+
+def possible_venture_reapplication_matches(apps: Iterable, confirmed: Iterable[dict]) -> list[dict]:
+    """Same-email idea changes that conservative person matching kept separate."""
+    confirmed_first_ids = {row["first"].id for row in confirmed}
+    by_email_and_cohort: dict[tuple[str, str], list] = defaultdict(list)
+    for app in _entrepreneur_cohort_apps(apps):
+        email = _email(_first(_answers(app), EMAIL_SLUGS) or app.email)
+        if email:
+            by_email_and_cohort[(_scope(app), email)].append(app)
+
+    possible = []
+    for attempts in by_email_and_cohort.values():
+        attempts.sort(key=lambda app: (app.created_at, app.id))
+        first = attempts[0]
+        if first.id in confirmed_first_ids:
+            continue
+        first_answer = _venture_age_answer(first)
+        if not first_answer or first_answer[0] != "idea":
+            continue
+        later_pair = _later_age_answer(attempts, first)
+        if later_pair is None:
+            continue
+        later, later_answer = later_pair
+        possible.append(_venture_match_row(
+            first, later, first_answer[1], later_answer[1], ambiguous=True,
+        ))
+    return sorted(possible, key=lambda row: (row["group_number"], row["first"].created_at, row["first"].id))

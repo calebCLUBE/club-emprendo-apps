@@ -389,6 +389,19 @@
         </form>
       </details>
 
+      <section class="ce-panel" aria-labelledby="venture-reapplications-title">
+        <h2 class="ce-panel-title" id="venture-reapplications-title">Idea answer changed on reapplication</h2>
+        <p class="ce-panel-subtitle">Across all cohorts in calendar year {{ venture_report_year }}, regardless of the dashboard filters above: Emprendedora applicants whose first application answered “idea” for venture age, then gave a different age answer in another application for the same cohort.</p>
+        <div class="ce-kpi-grid">
+          <div class="ce-kpi ce-kpi--teal">
+            <div class="ce-kpi-k">Applicants who changed the idea answer</div>
+            <div class="ce-kpi-v">{{ venture_reapplication_count }}</div>
+            <div class="ce-kpi-note">Counted once per person and cohort{% if venture_possible_count %}; {{ venture_possible_count }} possible pair{{ venture_possible_count|pluralize }} need identity review{% endif %}</div>
+          </div>
+        </div>
+        <p><a class="ce-btn ce-btn--ghost" href="{% url 'admin_venture_reapplications' %}?year={{ venture_report_year }}">See applicants and cohort breakdown</a></p>
+      </section>
+
       {% if show_cards %}
         <section class="ce-panel">
           <h2 class="ce-panel-title">Executive Summary</h2>

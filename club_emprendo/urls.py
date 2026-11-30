@@ -31,6 +31,11 @@ urlpatterns = [
         name="admin_applications_dashboard",
     ),
     path(
+        "admin/apps/venture-reapplications/",
+        admin_dashboard_views.venture_reapplications,
+        name="admin_venture_reapplications",
+    ),
+    path(
         "admin/dashboards/",
         admin_dashboard_views.dashboards_home,
         name="admin_dashboards_home",

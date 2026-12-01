@@ -878,7 +878,10 @@ def _build_question_completion(
     return completion_rows
 
 
-def _build_nps_rows(headers: list[str], rows: list[list[str]], metadata_indices: set[int]) -> list[dict]:
+def _build_nps_rows(
+    headers: list[str], rows: list[list[str]], metadata_indices: set[int],
+    group_index: int | None = None,
+) -> list[dict]:
     nps_rows: list[dict] = []
     for idx, header in enumerate(headers):
         if idx in metadata_indices:
@@ -888,12 +891,19 @@ def _build_nps_rows(headers: list[str], rows: list[list[str]], metadata_indices:
             continue
 
         values: list[float] = []
+        group_counts: Counter[int] = Counter()
         for row in rows:
             value = _parse_metric_number(_safe_row_value(row, idx))
             if value is None:
                 continue
             if 0 <= value <= 10:
                 values.append(value)
+                group_number = (
+                    _metric_group_number(_safe_row_value(row, group_index))
+                    if group_index is not None else None
+                )
+                if group_number is not None:
+                    group_counts[group_number] += 1
         if not values:
             continue
 
@@ -909,12 +919,16 @@ def _build_nps_rows(headers: list[str], rows: list[list[str]], metadata_indices:
                 "promoters": promoters,
                 "passives": passives,
                 "detractors": detractors,
+                "group_counts": dict(group_counts),
             }
         )
     return nps_rows
 
 
-def _build_wellbeing_rows(headers: list[str], rows: list[list[str]], metadata_indices: set[int]) -> list[dict]:
+def _build_wellbeing_rows(
+    headers: list[str], rows: list[list[str]], metadata_indices: set[int],
+    group_index: int | None = None,
+) -> list[dict]:
     wellbeing_rows: list[dict] = []
     for idx, header in enumerate(headers):
         if idx in metadata_indices:
@@ -926,10 +940,17 @@ def _build_wellbeing_rows(headers: list[str], rows: list[list[str]], metadata_in
             continue
 
         values: list[float] = []
+        group_counts: Counter[int] = Counter()
         for row in rows:
             value = _parse_metric_number(_safe_row_value(row, idx))
             if value is not None:
                 values.append(value)
+                group_number = (
+                    _metric_group_number(_safe_row_value(row, group_index))
+                    if group_index is not None else None
+                )
+                if group_number is not None:
+                    group_counts[group_number] += 1
         if not values:
             continue
 
@@ -940,6 +961,7 @@ def _build_wellbeing_rows(headers: list[str], rows: list[list[str]], metadata_in
                 "avg": round(sum(values) / len(values), 2),
                 "min": round(min(values), 2),
                 "max": round(max(values), 2),
+                "group_counts": dict(group_counts),
             }
         )
     wellbeing_rows.sort(key=lambda item: (-item["responses"], item["label"]))
@@ -1139,8 +1161,8 @@ def _build_impact_dataset(
         metadata_indices.add(group_index)
 
     completion_rows = _build_question_completion(headers, rows, metadata_indices)
-    nps_rows = _build_nps_rows(headers, rows, metadata_indices)
-    wellbeing_rows = _build_wellbeing_rows(headers, rows, metadata_indices)
+    nps_rows = _build_nps_rows(headers, rows, metadata_indices, group_index)
+    wellbeing_rows = _build_wellbeing_rows(headers, rows, metadata_indices, group_index)
     wellbeing_email_scores = _build_wellbeing_email_scores(headers, rows, email_index)
 
     dataset = {
@@ -2837,6 +2859,19 @@ def _repeat_mentor_chart_data(alumni_summary: dict) -> list[dict]:
     ]
 
 
+def _survey_group_coverage(rows: list[dict], total_responses: int) -> dict:
+    counts: Counter[int] = Counter()
+    for row in rows:
+        for number, count in (row.get("group_counts") or {}).items():
+            counts[int(number)] += int(count)
+    return {
+        "group_rows": [{"number": number, "responses": counts[number]} for number in sorted(counts)],
+        "group_count": len(counts),
+        "group_label": _impact_group_range_label(counts) if counts else "",
+        "unknown_group_responses": max(total_responses - sum(counts.values()), 0),
+    }
+
+
 def _nps_metric_summary(nps_rows: list[dict]) -> dict:
     rows = list(nps_rows or [])
     total_responses = sum(int(row.get("responses") or 0) for row in rows)
@@ -2850,6 +2885,7 @@ def _nps_metric_summary(nps_rows: list[dict]) -> dict:
         "score": round(weighted_score, 1) if rows else None,
         "responses": total_responses,
         "rows": rows,
+        **_survey_group_coverage(rows, total_responses),
         "chart_data": [
             {
                 "label": str(row.get("dataset") or row.get("label") or "Checkpoint")[:36],
@@ -2874,6 +2910,7 @@ def _wellbeing_metric_summary(wellbeing_rows: list[dict]) -> dict:
         "avg": round(weighted_avg, 2) if rows else None,
         "responses": total_responses,
         "rows": rows,
+        **_survey_group_coverage(rows, total_responses),
         "chart_data": [
             {
                 "label": str(row.get("label") or row.get("dataset") or "Field")[:36],
@@ -4068,15 +4105,19 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         {
             "label": "NPS",
             "value": _impact_pdf_value(nps_summary.get("score")),
-            "note": f"{nps_summary.get('responses', 0)} responses",
+            "note": (
+                f"{nps_summary.get('responses', 0)} valid answers; "
+                f"{nps_summary.get('group_label') or 'groups unavailable'}"
+            ),
             "color": "#6366F1",
         },
         {
             "label": "Quality of Life",
             "value": _impact_pdf_value((wellbeing_summary.get("final") or {}).get("avg")),
             "note": (
-                f"Initial {_impact_pdf_value((wellbeing_summary.get('initial') or {}).get('avg'))}; "
-                f"change {_impact_pdf_value(wellbeing_summary.get('change'))}"
+                f"Start {(wellbeing_summary.get('initial') or {}).get('responses', 0)}; "
+                f"finish {(wellbeing_summary.get('final') or {}).get('responses', 0)} answers; "
+                f"{wellbeing_summary.get('paired_responses', 0)} paired women"
             ),
             "color": "#22C55E",
         },
@@ -4302,12 +4343,30 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         fig = plt.figure(figsize=(11, 8.5), facecolor="white")
         fig.text(0.06, 0.94, "Alumni Engagement, NPS, and Quality of Life", fontsize=18, weight="bold", color="#111827")
         fig.text(0.06, 0.91, f"Groups: {payload['group_label']}", fontsize=9, color="#64748b")
+        fig.text(
+            0.06, 0.885,
+            f"NPS: {nps_summary.get('responses', 0)} valid answers · {nps_summary.get('group_label') or 'group numbers unavailable'}",
+            fontsize=8, color="#334155",
+        )
+        fig.text(
+            0.06, 0.865,
+            f"Quality of life: start {(wellbeing_summary.get('initial') or {}).get('responses', 0)} answers "
+            f"({(wellbeing_summary.get('initial') or {}).get('group_label') or 'groups unavailable'}); "
+            f"finish {(wellbeing_summary.get('final') or {}).get('responses', 0)} answers "
+            f"({(wellbeing_summary.get('final') or {}).get('group_label') or 'groups unavailable'})",
+            fontsize=8, color="#334155",
+        )
+        fig.text(
+            0.06, 0.845,
+            f"Quality of life change: {wellbeing_summary.get('paired_responses', 0)} paired women",
+            fontsize=8, color="#334155",
+        )
         grid = fig.add_gridspec(
             2,
             2,
             left=0.12,
             right=0.96,
-            top=0.86,
+            top=0.815,
             bottom=0.08,
             hspace=0.35,
             wspace=0.55,

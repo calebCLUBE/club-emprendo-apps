@@ -93,6 +93,14 @@
       .ce-aside--under { margin-top: 10px; padding-left: 0; border-left: 0; flex-basis: auto; }
       .ce-aside p + p { margin-top: 6px; }
       .ce-aside strong { color: var(--text); }
+      .ce-evidence { margin-top: 12px; padding: 12px 14px; border: 1px solid #cbd9ed; border-radius: 10px; background: #f4f8ff; }
+      .ce-evidence-k { color: var(--navy); font-size: 10.5px; font-weight: 850; letter-spacing: 0.07em; text-transform: uppercase; }
+      .ce-evidence-main { margin-top: 3px; color: var(--ink); font-size: 13px; line-height: 1.4; font-weight: 700; }
+      .ce-evidence-main strong { font-size: 21px; font-variant-numeric: tabular-nums; }
+      .ce-evidence-group { margin-top: 5px; color: var(--text); font-size: 12px; line-height: 1.4; }
+      .ce-evidence-group strong { color: var(--navy); }
+      .ce-evidence-breakdown { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+      .ce-evidence-breakdown span { padding: 3px 7px; border-radius: 6px; background: #fff; border: 1px solid var(--line); color: var(--text); font-size: 11px; font-variant-numeric: tabular-nums; }
       .ce-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
       .ce-empty { color: var(--muted); font-style: italic; font-size: 12.5px; }
 
@@ -503,8 +511,15 @@
           <div class="ce-bars">
             {% include "admin_dash/includes/impact_bar_chart.html" with rows=nps_bar_rows empty_text="No 0–10 recommendation question found in the surveys." %}
           </div>
+          <div class="ce-evidence">
+            <div class="ce-evidence-k">Survey evidence for this score</div>
+            <div class="ce-evidence-main"><strong>{{ nps_summary.responses }}</strong> valid 0–10 answers</div>
+            <div class="ce-evidence-group">{% if nps_summary.group_count %}<strong>{{ nps_summary.group_label }}</strong> · {{ nps_summary.group_count }} numbered group{{ nps_summary.group_count|pluralize }}{% elif nps_summary.responses %}Group numbers unavailable in these answers{% else %}No qualifying answers{% endif %}</div>
+            {% if nps_summary.group_rows %}<div class="ce-evidence-breakdown" aria-label="NPS answers by group">{% for group in nps_summary.group_rows %}<span>Group {{ group.number }}: {{ group.responses }}</span>{% endfor %}</div>{% endif %}
+            {% if nps_summary.unknown_group_responses %}<div class="ce-evidence-group">{{ nps_summary.unknown_group_responses }} answer{{ nps_summary.unknown_group_responses|pluralize }} without a readable group number</div>{% endif %}
+          </div>
           <div class="ce-aside ce-aside--under">
-            <p>Share who would strongly recommend the program (9–10) minus share who would not (0–6), from −100 to +100. Based on {{ nps_summary.responses }} responses, and only groups whose survey asked this 0–10 question.</p>
+            <p>Share who would strongly recommend the program (9–10) minus share who would not (0–6), from −100 to +100. Only valid answers to a 0–10 recommendation question contribute.</p>
           </div>
         </section>
 
@@ -525,8 +540,18 @@
               <div class="ce-tile-n">{{ wellbeing_summary.final.responses }} responses</div>
             </div>
           </div>
+          <div class="ce-evidence">
+            <div class="ce-evidence-k">Survey evidence for these figures</div>
+            <div class="ce-evidence-main"><strong>{{ wellbeing_summary.paired_responses }}</strong> {% if wellbeing_summary.paired_responses == 1 %}woman{% else %}women{% endif %} answered both surveys{% if wellbeing_summary.paired_responses %}; their paired answers determine the headline change{% endif %}</div>
+            <div class="ce-evidence-group"><strong>At start:</strong> {{ wellbeing_summary.initial.responses }} valid answers · {% if wellbeing_summary.initial.group_count %}{{ wellbeing_summary.initial.group_label }} ({{ wellbeing_summary.initial.group_count }} numbered group{{ wellbeing_summary.initial.group_count|pluralize }}){% elif wellbeing_summary.initial.responses %}group numbers unavailable{% else %}no qualifying answers{% endif %}</div>
+            {% if wellbeing_summary.initial.group_rows %}<div class="ce-evidence-breakdown" aria-label="Quality of Life start answers by group">{% for group in wellbeing_summary.initial.group_rows %}<span>Group {{ group.number }}: {{ group.responses }}</span>{% endfor %}</div>{% endif %}
+            {% if wellbeing_summary.initial.unknown_group_responses %}<div class="ce-evidence-group">{{ wellbeing_summary.initial.unknown_group_responses }} start answer{{ wellbeing_summary.initial.unknown_group_responses|pluralize }} without a readable group number</div>{% endif %}
+            <div class="ce-evidence-group"><strong>At finish:</strong> {{ wellbeing_summary.final.responses }} valid answers · {% if wellbeing_summary.final.group_count %}{{ wellbeing_summary.final.group_label }} ({{ wellbeing_summary.final.group_count }} numbered group{{ wellbeing_summary.final.group_count|pluralize }}){% elif wellbeing_summary.final.responses %}group numbers unavailable{% else %}no qualifying answers{% endif %}</div>
+            {% if wellbeing_summary.final.group_rows %}<div class="ce-evidence-breakdown" aria-label="Quality of Life finish answers by group">{% for group in wellbeing_summary.final.group_rows %}<span>Group {{ group.number }}: {{ group.responses }}</span>{% endfor %}</div>{% endif %}
+            {% if wellbeing_summary.final.unknown_group_responses %}<div class="ce-evidence-group">{{ wellbeing_summary.final.unknown_group_responses }} finish answer{{ wellbeing_summary.final.unknown_group_responses|pluralize }} without a readable group number</div>{% endif %}
+          </div>
           <div class="ce-aside ce-aside--under">
-            <p>Self-rated life satisfaction, averaged. The headline change compares {% if wellbeing_summary.paired_responses %}the {{ wellbeing_summary.paired_responses }} women who answered both surveys{% else %}the start and finish averages{% endif %}. Final answers come only from finished groups, and earlier groups may have been asked different questions.</p>
+            <p>Self-rated life satisfaction, averaged. {% if not wellbeing_summary.paired_responses %}The headline change compares the start and finish averages because no matched responses were found. {% endif %}Group breakdowns count valid answers for each checkpoint; the paired women are a subset. Final answers come only from finished groups, and earlier groups may have been asked different questions.</p>
           </div>
         </section>
 

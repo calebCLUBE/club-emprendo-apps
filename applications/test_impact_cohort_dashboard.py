@@ -6,16 +6,69 @@ from django.test import TestCase
 from applications.admin_dashboard_views import (
     _alumni_mentor_summary,
     _application_summary,
+    _build_impact_dataset,
+    _build_nps_rows,
+    _build_wellbeing_rows,
     _conversion_summary,
     _impact_cohort_overview,
     _impact_funnel_summary,
     _impact_started_group_chart_rows,
     _participant_summary,
+    _nps_metric_summary,
+    _wellbeing_metric_summary,
 )
 from applications.models import Answer, Application, FormDefinition, FormGroup, Question
 
 
 class ImpactCohortDashboardTests(TestCase):
+    @patch("applications.admin_dashboard_views._load_database_encuestas_grid")
+    def test_survey_dataset_carries_group_counts_into_metric_rows(self, mock_grid):
+        mock_grid.return_value = (
+            "Survey", [
+                "Correo electronico", "Selecciona tu grupo", "NPS",
+                "¿Te sientes satisfecha con tu vida en general?",
+            ], [
+                ["a@example.com", "Grupo 16", "10", "5"],
+                ["b@example.com", "Grupo 17", "0", "3"],
+                ["c@example.com", "Grupo 18", "11", "4"],
+            ], "survey.csv", "survey-id",
+        )
+        dataset, _emails = _build_impact_dataset(
+            "group-count-test", "Survey", "unused", refresh=True,
+        )
+
+        self.assertEqual(dataset["nps_rows"][0]["group_counts"], {16: 1, 17: 1})
+        self.assertEqual(dataset["wellbeing_rows"][0]["group_counts"], {16: 1, 17: 1, 18: 1})
+
+    def test_survey_evidence_counts_only_valid_answers_in_their_groups(self):
+        headers = [
+            "Selecciona tu grupo", "NPS", "¿Te sientes satisfecha con tu vida en general?",
+        ]
+        rows = [
+            ["Grupo 16", "10", "5"],
+            ["Grupo 16", "11", "4"],
+            ["G17", "0", ""],
+            ["G18", "", "3"],
+            ["", "9", "2"],
+        ]
+        nps = _nps_metric_summary(_build_nps_rows(headers, rows, {0}, group_index=0))
+        wellbeing = _wellbeing_metric_summary(
+            _build_wellbeing_rows(headers, rows, {0}, group_index=0)
+        )
+
+        self.assertEqual(nps["responses"], 3)
+        self.assertEqual(nps["group_label"], "Groups 16–17")
+        self.assertEqual(nps["group_rows"], [
+            {"number": 16, "responses": 1}, {"number": 17, "responses": 1},
+        ])
+        self.assertEqual(nps["unknown_group_responses"], 1)
+        self.assertEqual(wellbeing["responses"], 4)
+        self.assertEqual(wellbeing["group_label"], "Groups 16, 18")
+        self.assertEqual(wellbeing["group_rows"], [
+            {"number": 16, "responses": 2}, {"number": 18, "responses": 1},
+        ])
+        self.assertEqual(wellbeing["unknown_group_responses"], 1)
+
     def test_applicants_link_by_email_or_document_or_whatsapp_including_a2(self):
         group = FormGroup.objects.create(
             number=51, start_day=1, start_month="enero", end_month="marzo", year=2025,

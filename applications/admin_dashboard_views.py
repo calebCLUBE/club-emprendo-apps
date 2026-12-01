@@ -38,8 +38,11 @@ from .application_review import (
     DOCUMENT_SLUGS,
     EMAIL_SLUGS,
     IDEA_SLUGS,
+    PHONE_SLUGS,
     group_cohort_key,
+    phone_venture_reapplication_leads,
     possible_venture_reapplication_matches,
+    venture_idea_submissions_by_cohort,
     venture_reapplication_matches,
 )
 from .models import (
@@ -5282,7 +5285,7 @@ def _venture_reapplication_report_for_year(year: int) -> dict[str, list[dict]]:
     next_year_start = datetime(year + 1, 1, 1, tzinfo=BOGOTA_TIMEZONE)
     relevant_answers = (
         Answer.objects.filter(
-            Q(question__slug__in=EMAIL_SLUGS + DOCUMENT_SLUGS + IDEA_SLUGS)
+            Q(question__slug__in=EMAIL_SLUGS + DOCUMENT_SLUGS + IDEA_SLUGS + PHONE_SLUGS)
             | Q(question__text__icontains="Edad del emprendimiento")
         )
         .select_related("question")
@@ -5297,9 +5300,12 @@ def _venture_reapplication_report_for_year(year: int) -> dict[str, list[dict]]:
     )
     apps = list(apps)
     confirmed = venture_reapplication_matches(apps)
+    possible = possible_venture_reapplication_matches(apps, confirmed)
     return {
         "confirmed": confirmed,
-        "possible": possible_venture_reapplication_matches(apps, confirmed),
+        "possible": possible,
+        "phone_leads": phone_venture_reapplication_leads(apps, confirmed, possible),
+        "idea_cohorts": venture_idea_submissions_by_cohort(apps),
     }
 
 
@@ -5311,7 +5317,10 @@ def venture_reapplications(request):
     report = _venture_reapplication_report_for_year(year)
     matches = report["confirmed"]
     possible = report["possible"]
+    phone_leads = report["phone_leads"]
     by_cohort = Counter(row["cohort_key"] for row in matches)
+    possible_by_cohort = Counter(row["cohort_key"] for row in possible)
+    phone_by_cohort = Counter(row["cohort_key"] for row in phone_leads)
     cohort_groups = defaultdict(list)
     for group in FormGroup.objects.all():
         cohort_groups[group_cohort_key(group)].append(group.number)
@@ -5324,11 +5333,14 @@ def venture_reapplications(request):
 
     cohort_rows = [
         {
-            "label": next(row["cohort_label"] for row in matches if row["cohort_key"] == key),
+            "label": cohort["label"],
             "group_numbers": sorted(cohort_groups.get(key, [])),
-            "count": count,
+            "idea_submissions": cohort["idea_submissions"],
+            "count": by_cohort[key],
+            "possible_count": possible_by_cohort[key],
+            "phone_lead_count": phone_by_cohort[key],
         }
-        for key, count in sorted(by_cohort.items(), key=cohort_sort_key)
+        for key, cohort in sorted(report["idea_cohorts"].items(), key=cohort_sort_key)
     ]
     return render(request, "admin_dash/venture_reapplications.html", {
         "year": year,
@@ -5337,6 +5349,8 @@ def venture_reapplications(request):
         "matches": matches,
         "possible_count": len(possible),
         "possible_matches": possible,
+        "phone_lead_count": len(phone_leads),
+        "phone_leads": phone_leads,
         "cohort_rows": cohort_rows,
     })
 

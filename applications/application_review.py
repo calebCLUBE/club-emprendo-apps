@@ -40,6 +40,7 @@ IDEA_SLUGS = (
     "comment", "comments", "edad_del_emprendimiento",
     "business_stage", "business_age",
 )
+PHONE_SLUGS = ("whatsapp", "numero_de_whatsapp_con_indicativo_de_pais_ej_57_pa")
 TERMINAL_REASON_BY_SLUG = {
     "comment": "idea_only",
     "business_active": "inactive_business",
@@ -333,6 +334,13 @@ def group_cohort_key(group) -> tuple[int, str, int, str, int]:
     )
 
 
+def group_cohort_label(group) -> str:
+    return (
+        f"{group.start_day} {group.start_month} {group.year} – "
+        f"{group.end_month} {group.end_year or group.year}"
+    )
+
+
 def _cohort_scope(app) -> str:
     group = getattr(getattr(app, "form", None), "group", None)
     return f"cohort:{group_cohort_key(group)}" if group is not None else _scope(app)
@@ -344,11 +352,7 @@ def _venture_match_row(first, later, first_answer: str, later_answer: str, *, am
     first_group_number = first_group.number if first_group else int(re.match(r"G(\d+)_", first.form.slug, re.I).group(1))
     later_group_number = later_group.number if later_group else int(re.match(r"G(\d+)_", later.form.slug, re.I).group(1))
     cohort_key = group_cohort_key(first_group) if first_group else (first_group_number,)
-    cohort_label = (
-        f"{first_group.start_day} {first_group.start_month} {first_group.year} – "
-        f"{first_group.end_month} {first_group.end_year or first_group.year}"
-        if first_group else f"Group {first_group_number} (dates unavailable)"
-    )
+    cohort_label = group_cohort_label(first_group) if first_group else f"Group {first_group_number} (dates unavailable)"
     return {
         "cohort_key": cohort_key,
         "cohort_label": cohort_label,
@@ -427,3 +431,51 @@ def possible_venture_reapplication_matches(apps: Iterable, confirmed: Iterable[d
             first, later, first_answer[1], later_answer[1], ambiguous=True,
         ))
     return sorted(possible, key=lambda row: (row["cohort_key"], row["first"].created_at, row["first"].id))
+
+
+def venture_idea_submissions_by_cohort(apps: Iterable) -> dict[tuple, dict]:
+    """Count submitted idea answers, including cohorts with no confirmed repeat."""
+    cohorts = {}
+    for app in _entrepreneur_cohort_apps(apps):
+        group = getattr(app.form, "group", None)
+        answer = _venture_age_answer(app)
+        if group is None or not answer or answer[0] != "idea":
+            continue
+        key = group_cohort_key(group)
+        row = cohorts.setdefault(key, {"label": group_cohort_label(group), "idea_submissions": 0})
+        row["idea_submissions"] += 1
+    return cohorts
+
+
+def phone_venture_reapplication_leads(apps: Iterable, confirmed: Iterable[dict], possible: Iterable[dict]) -> list[dict]:
+    """Changed-email, same-phone leads. A phone alone cannot confirm identity."""
+    excluded_first_ids = {row["first"].id for row in [*confirmed, *possible]}
+    by_phone_and_cohort: dict[tuple[str, str], list] = defaultdict(list)
+    for app in _entrepreneur_cohort_apps(apps):
+        phone = re.sub(r"\D", "", _first(_answers(app), PHONE_SLUGS))
+        if len(phone) >= 10 and len(set(phone)) > 1:
+            by_phone_and_cohort[(_cohort_scope(app), phone)].append(app)
+
+    leads = []
+    for attempts in by_phone_and_cohort.values():
+        attempts.sort(key=lambda app: (app.created_at, app.id))
+        for first in attempts:
+            if first.id in excluded_first_ids:
+                continue
+            first_answer = _venture_age_answer(first)
+            if not first_answer or first_answer[0] != "idea":
+                continue
+            first_email = _email(_first(_answers(first), EMAIL_SLUGS) or first.email)
+            for later in attempts:
+                if later.created_at <= first.created_at:
+                    continue
+                later_email = _email(_first(_answers(later), EMAIL_SLUGS) or later.email)
+                later_answer = _venture_age_answer(later)
+                if not first_email or not later_email or first_email == later_email:
+                    continue
+                if later_answer and later_answer[0] == "age":
+                    leads.append(_venture_match_row(
+                        first, later, first_answer[1], later_answer[1], ambiguous=True,
+                    ))
+                    break
+    return sorted(leads, key=lambda row: (row["cohort_key"], row["first"].created_at, row["first"].id))

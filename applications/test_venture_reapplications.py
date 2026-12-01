@@ -125,7 +125,8 @@ class VentureReapplicationReportTests(TestCase):
         self.assertEqual(response.context["count"], 2)
         self.assertEqual(response.context["possible_count"], 2)
         self.assertEqual(response.context["cohort_rows"], [{
-            "label": "1 enero 2026 – marzo 2026", "group_numbers": [18, 20], "count": 2,
+            "label": "1 enero 2026 – marzo 2026", "group_numbers": [18, 20],
+            "idea_submissions": 5, "count": 2, "possible_count": 2, "phone_lead_count": 0,
         }])
         self.assertEqual(response.context["matches"][0]["first"].id, first.id)
         self.assertEqual(response.context["matches"][0]["later"].id, later.id)
@@ -160,6 +161,33 @@ class VentureReapplicationReportTests(TestCase):
         response = self.client.get(reverse("admin_venture_reapplications"), {"year": 2026})
         self.assertEqual(response.context["count"], 0)
         self.assertEqual(response.context["possible_count"], 0)
+        self.assertEqual(len(response.context["cohort_rows"]), 1)
+        self.assertEqual(response.context["cohort_rows"][0]["idea_submissions"], 1)
+        self.assertEqual(response.context["cohort_rows"][0]["count"], 0)
+
+    def test_changed_email_same_phone_is_review_lead_not_confirmed(self):
+        phone_question = Question.objects.create(
+            form=self.form, slug="whatsapp", text="WhatsApp",
+            field_type=Question.SHORT_TEXT,
+        )
+        first = self.submit(
+            "First Name", "first@example.com", "2026-01-10T09:00:00",
+            age="solo-tengo-una-idea-de-emprendimiento",
+        )
+        later = self.submit(
+            "Other Name", "later@example.com", "2026-01-11T09:00:00",
+            age="0-1-ano",
+        )
+        for app in (first, later):
+            Answer.objects.create(application=app, question=phone_question, value="+57 300 123 4567")
+
+        response = self.client.get(reverse("admin_venture_reapplications"), {"year": 2026})
+        self.assertEqual(response.context["count"], 0)
+        self.assertEqual(response.context["possible_count"], 0)
+        self.assertEqual(response.context["phone_lead_count"], 1)
+        self.assertEqual(response.context["phone_leads"][0]["first"].id, first.id)
+        self.assertEqual(response.context["phone_leads"][0]["later"].id, later.id)
+        self.assertContains(response, "Changed-email phone leads")
 
     def test_legacy_age_choices_and_reused_industry_slug(self):
         legacy_form = FormDefinition.objects.create(

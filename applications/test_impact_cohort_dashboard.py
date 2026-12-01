@@ -1,7 +1,10 @@
 from datetime import date
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.template.loader import render_to_string
+from django.urls import reverse
 
 from applications.admin_dashboard_views import (
     _alumni_mentor_summary,
@@ -15,12 +18,63 @@ from applications.admin_dashboard_views import (
     _impact_started_group_chart_rows,
     _participant_summary,
     _nps_metric_summary,
+    _impact_report_group_options,
     _wellbeing_metric_summary,
 )
 from applications.models import Answer, Application, FormDefinition, FormGroup, Question
 
 
 class ImpactCohortDashboardTests(TestCase):
+    def test_export_form_can_preselect_several_numbered_groups(self):
+        with patch("applications.admin_dashboard_views._impact_group_options", return_value=[
+            {"number": 16, "label": "Group 16"},
+            {"number": 17, "label": "Group 17"},
+            {"number": 18, "label": "Group 18"},
+        ]):
+            options = _impact_report_group_options({16, 18})
+        html = render_to_string("admin_dash/impact_dashboard.html", {
+            "impact_dashboard_base_template": "admin_dash/impact_dashboard_pdf_base.html",
+            "impact_filters": {"groups": [16, 18], "track": "all"},
+            "impact_report_group_label": "Groups 16, 18",
+            "impact_report_group_options": options,
+        })
+
+        self.assertIn('name="groups" value="16" checked', html)
+        self.assertIn('name="groups" value="17"', html)
+        self.assertNotIn('name="groups" value="17" checked', html)
+        self.assertIn('name="groups" value="18" checked', html)
+        self.assertIn("Showing: Groups 16, 18", html)
+
+    @patch("applications.admin_dashboard_views._render_impact_dashboard_html_pdf", return_value=b"%PDF-test")
+    @patch("applications.admin_dashboard_views._impact_dashboard_context_from_payload", return_value={})
+    @patch("applications.admin_dashboard_views._build_group_impact_report_payload", return_value={})
+    @patch("applications.admin_dashboard_views._impact_allowed_group_numbers", return_value={16, 17, 18})
+    def test_pdf_export_receives_all_selected_groups(self, _allowed, mock_payload, _context, _render):
+        user = get_user_model().objects.create_superuser(
+            email="impact-export@example.com", password="testpass",
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("admin_impact_dashboard_pdf"), {
+            "groups": ["16", "18"],
+        })
+
+        self.assertEqual(response.status_code, 200)
+        mock_payload.assert_called_once_with({16, 18}, year=None, track_filter="all")
+        self.assertIn("impact_report_groups_16-18.pdf", response["Content-Disposition"])
+
+        unavailable = self.client.get(reverse("admin_impact_dashboard_pdf"), {
+            "groups": ["99"],
+        })
+        self.assertEqual(unavailable.status_code, 400)
+        self.assertEqual(mock_payload.call_count, 1)
+
+        mock_payload.reset_mock()
+        all_groups = self.client.get(reverse("admin_impact_dashboard_pdf"))
+        self.assertEqual(all_groups.status_code, 200)
+        mock_payload.assert_called_once_with(None, year=None, track_filter="all")
+        self.assertIn("impact_report_all_groups.pdf", all_groups["Content-Disposition"])
+
     @patch("applications.admin_dashboard_views._load_database_encuestas_grid")
     def test_survey_dataset_carries_group_counts_into_metric_rows(self, mock_grid):
         mock_grid.return_value = (

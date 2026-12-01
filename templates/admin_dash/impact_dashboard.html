@@ -57,6 +57,11 @@
       .ce-report-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
       .ce-report-form > div { flex: 1 1 220px; }
       .ce-report-form label { display: block; margin-bottom: 4px; color: var(--muted); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+      .ce-report-group-fieldset { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+      .ce-report-group-fieldset legend { margin-bottom: 4px; color: var(--muted); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+      .ce-report-group-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 7px; margin-top: 10px; }
+      .ce-report-group-list label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--text); font-size: 12px; font-weight: 650; letter-spacing: normal; text-transform: none; cursor: pointer; }
+      .ce-report-group-list input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--navy); }
 
       /* KPI strip */
       .ce-kpis { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -197,7 +202,7 @@
           <div class="ce-impact-subtitle">
             Club Emprendo pairs <strong>Emprendedoras</strong> with volunteer <strong>Mentoras</strong>. A <strong>group</strong> is one numbered group; a <strong>cohort</strong> contains groups with the same recorded start day, month and year, and the same end month and year. Only finished groups are displayed. “Participants” means women who started the program in the selected role or roles; Track = Both includes Emprendedoras and Mentoras.
           </div>
-          {% if impact_filters.group or impact_filters.year or impact_filters.track != "all" %}<div class="ce-scope-pill">Showing: {{ impact_report_group_label }}</div>{% endif %}
+          {% if impact_filters.groups or impact_filters.year or impact_filters.track != "all" %}<div class="ce-scope-pill">Showing: {{ impact_report_group_label }}</div>{% endif %}
         </div>
       </div>
 
@@ -697,15 +702,17 @@
             <div><p class="ce-kicker">Export</p><h2 class="ce-title">Download PDF Report</h2></div>
           </div>
           <form class="ce-report-form" method="get" action="{% url 'admin_impact_dashboard_pdf' %}">
-            <div>
-              <label for="impact-report-groups">Group scope</label>
-              <select id="impact-report-groups" class="ce-report-select" name="groups">
-              <option value="">All groups in this view</option>
+            <fieldset class="ce-report-group-fieldset">
+              <legend>Group scope</legend>
+              <p class="ce-note">Select one or more numbered groups. Leave all unchecked to include every group matching the selected year and track.</p>
+              <div class="ce-report-group-list">
                 {% for group in impact_report_group_options %}
-                  <option value="{{ group.number }}" {% if group.number|stringformat:"s" == impact_filters.group %}selected{% endif %}>{{ group.label }}</option>
+                  <label><input type="checkbox" name="groups" value="{{ group.number }}" {% if group.selected %}checked{% endif %}><span>{{ group.label }}</span></label>
+                {% empty %}
+                  <p class="ce-note">No groups are available for export.</p>
                 {% endfor %}
-              </select>
-            </div>
+              </div>
+            </fieldset>
             <input type="hidden" name="year" value="{{ impact_filters.year|default_if_none:'' }}">
             <input type="hidden" name="track" value="{{ impact_filters.track|default:'all' }}">
             <button class="ce-btn" type="submit">Download PDF report</button>

@@ -20,7 +20,7 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db import DatabaseError, connection as db_connection
 from django.db.models import Avg, Count, Min, Prefetch, Q, Sum
 from django.db.models.functions import TruncDay, TruncMonth, TruncWeek
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -3398,6 +3398,14 @@ def _impact_group_options() -> list[dict]:
     ]
 
 
+def _impact_report_group_options(group_numbers: set[int] | None) -> list[dict]:
+    selected = group_numbers or set()
+    return [
+        {**group, "selected": group["number"] in selected}
+        for group in _impact_group_options()
+    ]
+
+
 def _impact_allowed_group_numbers() -> set[int]:
     group_map = {group.number: group for group in FormGroup.objects.all()}
     historical_group_numbers = _impact_historical_group_numbers()
@@ -3493,7 +3501,7 @@ def _impact_group_scope_label(group_numbers: set[int] | None) -> str:
         for group_number in sorted(group_numbers)
     ]
     if len(labels) > 8:
-        return ", ".join(labels[:8]) + f" +{len(labels) - 8} more"
+        return _impact_group_range_label(group_numbers)
     return ", ".join(labels) if labels else "No groups selected"
 
 
@@ -4450,6 +4458,7 @@ def _impact_dashboard_context_from_payload(payload: dict) -> dict:
             "top_n": 10,
             "impact_filters": {
                 "group": str(next(iter(payload.get("group_numbers") or []))) if payload.get("group_numbers") and len(payload.get("group_numbers") or []) == 1 else "",
+                "groups": sorted(payload.get("group_numbers") or []),
                 "year": payload.get("filter_year"),
                 "track": payload.get("track_filter") or "all",
             },
@@ -4489,7 +4498,7 @@ def _impact_dashboard_context_from_payload(payload: dict) -> dict:
             "repeat_mentor_chart_data": payload["repeat_mentor_chart_data"],
             "survey_response_rate_data": payload["survey_response_rate_data"],
             "survey_response_summary": payload.get("survey_response_summary", {}),
-            "impact_report_group_options": _impact_group_options(),
+            "impact_report_group_options": _impact_report_group_options(payload.get("group_numbers")),
             "impact_report_group_label": payload["group_label"],
         }
     )
@@ -5231,8 +5240,13 @@ def marketing_dashboard(request):
 
 @staff_member_required
 def impact_dashboard_pdf(request):
-    parsed_group_numbers = _parse_impact_group_numbers(request.GET.getlist("groups"))
-    group_numbers = parsed_group_numbers or None
+    raw_group_values = request.GET.getlist("groups")
+    parsed_group_numbers = _parse_impact_group_numbers(raw_group_values)
+    if any(str(value or "").strip() for value in raw_group_values) and not parsed_group_numbers:
+        return HttpResponseBadRequest("No valid groups were selected.")
+    group_numbers = _impact_allowed_group_filter(parsed_group_numbers) if parsed_group_numbers else None
+    if parsed_group_numbers and group_numbers != parsed_group_numbers:
+        return HttpResponseBadRequest("One or more selected groups are unavailable.")
     year_filter = _parse_impact_year(request.GET.get("year"))
     track_filter = _normalize_impact_track_filter(request.GET.get("track"))
     payload = _build_group_impact_report_payload(
@@ -5347,11 +5361,12 @@ def impact_dashboard(request):
             "top_n": top_n,
             "impact_filters": {
                 "group": str(next(iter(group_numbers))) if group_numbers and len(group_numbers) == 1 else "",
+                "groups": sorted(group_numbers or []),
                 "year": year_filter,
                 "track": track_filter,
             },
             "impact_group_options": _impact_group_options(),
-            "impact_report_group_options": _impact_group_options(),
+            "impact_report_group_options": _impact_report_group_options(group_numbers),
             "impact_year_options": _impact_year_options(),
             "impact_track_options": [
                 {"value": "all", "label": "Both"},

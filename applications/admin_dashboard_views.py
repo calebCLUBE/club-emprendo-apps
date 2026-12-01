@@ -40,6 +40,7 @@ from .application_review import (
     IDEA_SLUGS,
     PHONE_SLUGS,
     group_cohort_key,
+    group_cohort_label,
     phone_venture_reapplication_leads,
     possible_venture_reapplication_matches,
     venture_idea_submissions_by_cohort,
@@ -544,7 +545,7 @@ def _status_counts_to_rows(status_counts: dict[str, int]) -> list[dict]:
 
 # Impact status rules (per leadership):
 # - Selected: any row on a group's Participants sheet, except the two statuses below.
-# - Started in finished cohorts: Activa, Graduada and all three NC dropout statuses.
+# - Started in finished groups: Activa, Graduada and all three NC dropout statuses.
 # - Lost from a group: NC - Personal, NC - Programa, NC - Sin Respuesta.
 # - Siguiente grupo / Cambio de grupo are not counted in the group at all.
 IMPACT_STATUS_EXCLUDED = {"SG", "CG"}
@@ -604,12 +605,12 @@ def _impact_group_is_program(
 ) -> bool:
     if not group or getattr(group, "number", None) is None:
         return False
-    # Impact reports finished cohorts; ongoing cohorts are reference data only.
+    # Impact reports finished groups; ongoing groups are reference data only.
     return _impact_group_is_completed(group)
 
 
 def _impact_group_is_completed(group: FormGroup | None, *, as_of: date | None = None) -> bool:
-    """Return whether a cohort has actually reached the end of its program window."""
+    """Return whether a numbered group has reached the end of its program window."""
     if not group:
         return False
     month_number = _month_name_to_number(getattr(group, "end_month", ""))
@@ -620,7 +621,7 @@ def _impact_group_is_completed(group: FormGroup | None, *, as_of: date | None = 
     if not month_number or not end_year:
         return False
     today = as_of or timezone.localdate()
-    # A cohort remains active throughout its configured ending month.
+    # A group remains active throughout its configured ending month.
     return (end_year, int(month_number)) < (today.year, today.month)
 
 
@@ -656,7 +657,7 @@ def _participant_person_key(
 
 
 def _dedupe_participant_records(records: list[dict]) -> list[dict]:
-    """Collapse duplicate copies of the same person in the same cohort/track."""
+    """Collapse duplicate copies of the same person in one numbered group and role."""
     deduped: dict[tuple, dict] = {}
     for record in records:
         key = record.get("participation_key") or (
@@ -1031,11 +1032,11 @@ def _build_impact_dataset(
     )
     if scoped_group_numbers is not None:
         if group_index is None:
-            # Email-only cohort filtering can attribute a repeat participant's
-            # response to the wrong group, so cohort views fail closed.
+            # Email-only group filtering can attribute a repeat woman's
+            # response to the wrong group, so group views fail closed.
             rows = []
             scope_warnings.append(
-                "No group column was found; cohort-specific survey metrics were not calculated."
+                "No group column was found; group-filtered survey metrics were not calculated."
             )
         else:
             rows = [
@@ -1623,7 +1624,7 @@ def _impact_funnel_summary(
     *,
     track_filter: str = "all",
 ) -> dict:
-    """Finished-cohort outcomes with current participation as an overlapping metric."""
+    """Finished-group outcomes with current participation as an overlapping metric."""
     track_filter = _normalize_impact_track_filter(track_filter)
     if track_filter == "all":
         column_specs = [("Emprendedoras", ("e",)), ("Mentoras", ("m",)), ("Both tracks", ("e", "m"))]
@@ -1816,6 +1817,55 @@ def _impact_group_range_label(group_numbers) -> str:
     return ("Group " if len(numbers) == 1 else "Groups ") + ", ".join(ranges)
 
 
+def _impact_cohort_overview(records: list[dict]) -> dict:
+    """Group the finished, displayed numbered groups by their stored dates."""
+    numbers = {
+        int(record["group_number"])
+        for record in records if record.get("group_number") is not None
+    }
+    groups = FormGroup.objects.filter(number__in=numbers)
+    cohorts = {}
+    for group in groups:
+        key = group_cohort_key(group)
+        row = cohorts.setdefault(key, {
+            "label": group_cohort_label(group),
+            "group_numbers": [],
+        })
+        row["group_numbers"].append(group.number)
+    rows = [
+        row for _key, row in sorted(
+            cohorts.items(),
+            key=lambda item: (
+                item[0][2], _month_name_to_number(item[0][1]) or 0,
+                item[0][0], item[0][4], _month_name_to_number(item[0][3]) or 0,
+            ),
+        )
+    ]
+    for row in rows:
+        row["group_numbers"].sort()
+        row["group_count"] = len(row["group_numbers"])
+    return {
+        "cohort_count": len(rows),
+        "group_count": sum(row["group_count"] for row in rows),
+        "rows": rows,
+    }
+
+
+def _impact_started_group_chart_rows(records: list[dict]) -> list[dict]:
+    groups = {}
+    for record in records:
+        if not record.get("started") or record.get("group_number") is None:
+            continue
+        number = int(record["group_number"])
+        row = groups.setdefault(number, {
+            "group_number": number,
+            "group_label": record.get("group_label") or f"Group {number}",
+            "participants": 0,
+        })
+        row["participants"] += 1
+    return list(groups.values())
+
+
 def _impact_scope_notes(
     participant_records: list[dict],
     application_summary: dict,
@@ -1972,7 +2022,9 @@ def _impact_combined_group_summary(records: list[dict], history: list[dict]) -> 
 
 
 def _alumni_mentor_summary(records: list[dict]) -> dict:
-    records = _dedupe_participant_records(list(records))
+    records = _dedupe_participant_records([
+        record for record in records if record.get("started", True)
+    ])
     e_groups_by_email: dict[str, set[int]] = defaultdict(set)
     m_groups_by_email: dict[str, set[int]] = defaultdict(set)
     e_starts_by_email: dict[str, list[date]] = defaultdict(list)
@@ -2038,13 +2090,23 @@ def _alumni_mentor_summary(records: list[dict]) -> dict:
         person_key for person_key, groups in groups_by_person.items() if len(groups) > 1
     }
     graduated_e_returnees = set(returnee_emails) & graduated_e_emails
-    unique_mentor_emails = set(m_groups_by_email)
+    emprendedora_people = {
+        record["person_key"] for record in records
+        if record.get("track") == "e" and record.get("person_key")
+    }
+    mentora_people = {
+        record["person_key"] for record in records
+        if record.get("track") == "m" and record.get("person_key")
+    }
 
     return {
         "returnee_count": len(returnee_emails),
+        "emprendedora_count": len(emprendedora_people),
+        "returnee_rate": _rate(len(returnee_emails), len(emprendedora_people)),
         "later_returnee_count": len(returnee_emails),
         "cross_role_overlap_count": len(cross_role_overlap_emails),
         "repeated_mentor_count": len(repeated_mentors),
+        "mentora_count": len(mentora_people),
         "alumni_count": len(graduated_people),
         "graduated_emprendedora_count": len(graduated_e_emails),
         "graduated_e_returnee_count": len(graduated_e_returnees),
@@ -2053,7 +2115,7 @@ def _alumni_mentor_summary(records: list[dict]) -> dict:
             len(graduated_e_emails),
         ),
         "multi_group_people_count": len(multi_group_people),
-        "repeat_mentor_rate": _rate(len(repeated_mentors), len(unique_mentor_emails)),
+        "repeat_mentor_rate": _rate(len(repeated_mentors), len(mentora_people)),
         "returnee_preview": [
             {
                 "email": email,
@@ -2556,7 +2618,7 @@ def _alumni_returnee_chart_data(alumni_summary: dict) -> list[dict]:
             "color": "#94A3B8",
         },
         {
-            "label": "Mentora cohort starts later",
+            "label": "Mentora group starts later",
             "value": alumni_summary.get("returnee_count", 0) or 0,
             "color": "#3B82F6",
         },
@@ -2691,7 +2753,7 @@ def _impact_website_traffic_summary() -> dict:
         .count()
     )
     return {
-        "scope_label": "Global · website traffic is not affected by cohort filters",
+        "scope_label": "Global · website traffic is not affected by group filters",
         "active_visitors": active_visitors,
         "today_visitors": today_values["visitors"],
         "today_pageviews": today_values["pageviews"],
@@ -3182,7 +3244,7 @@ def _impact_group_short_label(group: FormGroup | None, group_number: int) -> str
 
 def _impact_group_scope_label(group_numbers: set[int] | None) -> str:
     if group_numbers is None:
-        return "All finished groups"
+        return "All groups in this view"
     groups_by_number = {
         group.number: group
         for group in FormGroup.objects.filter(number__in=group_numbers)
@@ -3330,7 +3392,7 @@ def _impact_group_chart(group_rows: list[dict]) -> list[dict]:
 
 
 def _prepare_impact_dashboard_chart_context(context: dict) -> dict:
-    context["group_chart"] = _impact_group_chart(context.get("group_source_rows") or [])
+    context["group_chart"] = _impact_group_chart(context.get("started_group_chart_rows") or [])
     country_data = context.get("participant_country_chart_data") or {}
     status_data = context.get("participant_status_chart_data") or {}
     context.update(
@@ -3401,6 +3463,11 @@ def _build_group_impact_report_payload(
     }
     summary_group_numbers = group_numbers if group_numbers is not None else (filtered_group_numbers if year is not None else None)
     participant_summary = _participant_summary(participant_records, group_numbers=summary_group_numbers)
+    started_participant_summary = _participant_summary(
+        [record for record in participant_records if record.get("started")],
+        group_numbers=summary_group_numbers,
+    )
+    cohort_overview = _impact_cohort_overview(participant_records)
     group_source_rows = _group_recruitment_source_rows(participant_records, group_numbers)
     application_group_numbers = summary_group_numbers
     if group_numbers is not None:
@@ -3461,6 +3528,8 @@ def _build_group_impact_report_payload(
         "generated_at": timezone.localtime(timezone.now()).strftime("%Y-%m-%d %H:%M"),
         "combined_group_summary": _impact_combined_group_summary(participant_records, all_records),
         "participant_summary": participant_summary,
+        "started_participant_summary": started_participant_summary,
+        "cohort_overview": cohort_overview,
         "application_summary": application_summary,
         "conversion_rows": conversion_rows,
         "funnel": _impact_funnel_summary(
@@ -3469,13 +3538,14 @@ def _build_group_impact_report_payload(
         "scope_notes": _impact_scope_notes(
             participant_records, application_summary, datasets=datasets
         ),
-        "country_table": _impact_country_table(participant_summary),
+        "country_table": _impact_country_table(started_participant_summary),
         "alumni_summary": alumni_summary,
         "milestone_summary": _impact_milestone_summary(participant_records),
         "qualitative_summary": _impact_qualitative_summary(participant_records),
         "automation_summary": _impact_automation_summary(),
         "group_source_rows": group_source_rows,
-        "participant_country_chart_data": _participant_country_chart_data(participant_summary),
+        "started_group_chart_rows": _impact_started_group_chart_rows(participant_records),
+        "participant_country_chart_data": _participant_country_chart_data(started_participant_summary),
         "participant_status_chart_data": _participant_status_chart_data(participant_summary),
         "graduation_rate_chart_data": _graduation_rate_chart_data(participant_summary),
         "application_conversion_chart_data": _application_conversion_chart_data(conversion_rows),
@@ -3490,7 +3560,7 @@ def _build_group_impact_report_payload(
         "wellbeing_summary": wellbeing_summary,
         "participant_status_key": _participant_status_key(),
         "survey_source_note": (
-            "Survey metrics are limited to known participant emails and use the survey group column for cohort filters."
+            "Survey metrics are limited to known group-record emails and use the survey group column for group filters."
         ),
     }
 
@@ -3700,6 +3770,8 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
     from matplotlib.backends.backend_pdf import PdfPages
 
     participant_summary = payload["participant_summary"]
+    started_summary = payload.get("started_participant_summary", participant_summary)
+    cohort_overview = payload.get("cohort_overview", {})
     application_summary = payload["application_summary"]
     conversion_rows = payload["conversion_rows"]
     alumni_summary = payload["alumni_summary"]
@@ -3722,12 +3794,18 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
     cards = [
         {
             "label": "Number of Participants",
-            "value": overall_participants["rows"],
+            "value": started_summary["overall"]["unique"],
             "note": (
-                f"{overall_participants['unique']} unique people · "
-                f"E {participant_summary['tracks'].get('e', {}).get('rows', 0)} / "
-                f"M {participant_summary['tracks'].get('m', {}).get('rows', 0)} rows"
+                f"Women who started · "
+                f"E {started_summary['tracks'].get('e', {}).get('unique', 0)} / "
+                f"M {started_summary['tracks'].get('m', {}).get('unique', 0)}"
             ),
+            "color": "#3B82F6",
+        },
+        {
+            "label": "Number of Cohorts",
+            "value": cohort_overview.get("cohort_count", 0),
+            "note": "Groups sharing start and end dates",
             "color": "#3B82F6",
         },
         {
@@ -3757,20 +3835,26 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         },
         {
             "label": "Number of Groups",
-            "value": overall_participants["groups_in_system"],
-            "note": f"{overall_participants['groups_with_participants']} with participant records",
+            "value": cohort_overview.get("group_count", 0),
+            "note": "Numbered finished groups with records",
             "color": "#8B5CF6",
         },
         {
             "label": "E Returned as Mentoras",
             "value": alumni_summary["returnee_count"],
-            "note": "Later Mentora cohort after an earlier E cohort",
+            "note": (
+                f"{alumni_summary.get('returnee_rate', 0)}% of "
+                f"{alumni_summary.get('emprendedora_count', 0)} E starters"
+            ),
             "color": "#22C55E",
         },
         {
             "label": "Repeat Mentoras",
             "value": alumni_summary["repeated_mentor_count"],
-            "note": "Mentora in 2+ groups",
+            "note": (
+                f"{alumni_summary.get('repeat_mentor_rate', 0)}% of "
+                f"{alumni_summary.get('mentora_count', 0)} M starters"
+            ),
             "color": "#14B8A6",
         },
         {
@@ -3869,13 +3953,32 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         pdf.savefig(fig)
         plt.close(fig)
 
+        cohort_rows = cohort_overview.get("rows", [])
+        for offset in range(0, len(cohort_rows), 16):
+            fig = plt.figure(figsize=(11, 8.5), facecolor="white")
+            fig.text(0.06, 0.94, "Cohorts and Groups", fontsize=18, weight="bold", color="#111827")
+            fig.text(0.06, 0.91, f"Groups: {payload['group_label']}", fontsize=9, color="#64748b")
+            ax = fig.add_axes([0.06, 0.08, 0.89, 0.79])
+            _impact_pdf_draw_table(
+                ax,
+                "",
+                ["Cohort dates", "Numbered groups", "Groups in cohort"],
+                [
+                    [row["label"], ", ".join(map(str, row["group_numbers"])), row["group_count"]]
+                    for row in cohort_rows[offset:offset + 16]
+                ],
+                font_size=9,
+            )
+            pdf.savefig(fig)
+            plt.close(fig)
+
         fig = plt.figure(figsize=(11, 8.5), facecolor="white")
         fig.text(0.06, 0.94, "Expanded Impact Tracking", fontsize=18, weight="bold", color="#111827")
         fig.text(0.06, 0.91, f"Groups: {payload['group_label']}", fontsize=9, color="#64748b")
         fig.text(
             0.06,
             0.882,
-            "Cohort measures include uploaded legacy groups; website, social, course, and automation measures are global.",
+            "Group measures include uploaded legacy groups; website, social, course, and automation measures are global.",
             fontsize=8,
             color="#64748b",
         )
@@ -3896,10 +3999,11 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         notes_ax = fig.add_axes([0.06, 0.08, 0.89, 0.78])
         notes_ax.axis("off")
         notes = [
-            "Number of participants: participation rows shown in Grupos -> Participantes, including uploaded historical groups; unique people are shown separately.",
+            "Participants: distinct women who started in finished groups, in either role. Started participations count each group and role entry.",
+            "Cohort: numbered groups with the same recorded start day, month and year, and end month and year. Only finished groups are displayed.",
             "Application conversion: submitted applicant emails that match a participant record marked as having started.",
             "Graduation rate: Graduada divided by Activa, Graduada, NC - Personal, NC - Programa and NC - Sin Respuesta in completed groups. Every other status is excluded from this rate.",
-            "Alumni returnee: a Mentora cohort must start after the same email's earlier Emprendedora cohort.",
+            "Alumni returnee: a Mentora group must start after the same email's earlier Emprendedora group. Rates use all E and M starters in each role.",
             "Group source: inferred from matching participant emails back to intake/application emails.",
             payload["survey_source_note"],
             "Awaiting a reliable source: collaborations, group activities, narrative achievements, program expenses and ratios, spend per woman impacted, and team size.",
@@ -3915,7 +4019,7 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         plt.close(fig)
 
         fig = plt.figure(figsize=(11, 8.5), facecolor="white")
-        fig.text(0.06, 0.94, "Number of Groups", fontsize=18, weight="bold", color="#111827")
+        fig.text(0.06, 0.94, "Community and Surveys", fontsize=18, weight="bold", color="#111827")
         fig.text(0.06, 0.91, f"Groups: {payload['group_label']}", fontsize=9, color="#64748b")
         grid = fig.add_gridspec(
             1,
@@ -4080,6 +4184,8 @@ def _impact_dashboard_context_from_payload(payload: dict) -> dict:
             ],
             "combined_group_summary": payload.get("combined_group_summary", {}),
             "participant_summary": payload["participant_summary"],
+            "started_participant_summary": payload.get("started_participant_summary", payload["participant_summary"]),
+            "cohort_overview": payload.get("cohort_overview", {}),
             "application_summary": payload["application_summary"],
             "conversion_rows": payload["conversion_rows"],
             "funnel": payload.get("funnel", {}),
@@ -4091,6 +4197,7 @@ def _impact_dashboard_context_from_payload(payload: dict) -> dict:
             "qualitative_summary": payload.get("qualitative_summary", {}),
             "automation_summary": payload.get("automation_summary", {}),
             "group_source_rows": payload["group_source_rows"],
+            "started_group_chart_rows": payload.get("started_group_chart_rows", []),
             "nps_rows": payload.get("nps_rows", [])[:12],
             "wellbeing_rows": payload.get("wellbeing_rows", [])[:12],
             "nps_summary": payload["nps_summary"],
@@ -4909,6 +5016,11 @@ def impact_dashboard(request):
         refresh=refresh_data,
     )
     participant_summary = _participant_summary(participant_records, group_numbers=summary_group_numbers)
+    started_participant_summary = _participant_summary(
+        [record for record in participant_records if record.get("started")],
+        group_numbers=summary_group_numbers,
+    )
+    cohort_overview = _impact_cohort_overview(participant_records)
     completed_participant_emails = _completed_group_participant_emails(participant_records)
     application_group_numbers = summary_group_numbers
     group_source_rows = _group_recruitment_source_rows(participant_records, group_numbers)
@@ -4975,6 +5087,8 @@ def impact_dashboard(request):
             ),
             "combined_group_summary": _impact_combined_group_summary(participant_records, all_participant_records),
             "participant_summary": participant_summary,
+            "started_participant_summary": started_participant_summary,
+            "cohort_overview": cohort_overview,
             "application_summary": application_summary,
             "conversion_rows": conversion_rows,
             "funnel": _impact_funnel_summary(
@@ -4983,14 +5097,14 @@ def impact_dashboard(request):
             "scope_notes": _impact_scope_notes(
                 participant_records, application_summary, datasets=datasets
             ),
-            "country_table": _impact_country_table(participant_summary),
+            "country_table": _impact_country_table(started_participant_summary),
             "participant_status_key": _participant_status_key(),
             "alumni_summary": alumni_summary,
             "milestone_summary": _impact_milestone_summary(participant_records),
             "qualitative_summary": _impact_qualitative_summary(participant_records),
             "automation_summary": _impact_automation_summary(),
             "survey_source_note": (
-                "Survey metrics are limited to known participant emails and use the survey group column for cohort filters."
+            "Survey metrics are limited to known group-record emails and use the survey group column for group filters."
             ),
             "survey_scope_warnings": list(
                 dict.fromkeys(
@@ -5000,11 +5114,12 @@ def impact_dashboard(request):
                 )
             ),
             "group_source_rows": group_source_rows,
+            "started_group_chart_rows": _impact_started_group_chart_rows(participant_records),
             "nps_rows": nps_rows[:12],
             "wellbeing_rows": (initial_wellbeing_rows + final_wellbeing_rows)[:12],
             "nps_summary": nps_summary,
             "wellbeing_summary": wellbeing_summary,
-            "participant_country_chart_data": _participant_country_chart_data(participant_summary),
+            "participant_country_chart_data": _participant_country_chart_data(started_participant_summary),
             "participant_status_chart_data": _participant_status_chart_data(participant_summary),
             "graduation_rate_chart_data": _graduation_rate_chart_data(participant_summary),
             "application_conversion_chart_data": _application_conversion_chart_data(conversion_rows),

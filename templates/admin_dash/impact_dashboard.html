@@ -185,9 +185,9 @@
         <div>
           <h1 class="ce-impact-title">Impact Dashboard</h1>
           <div class="ce-impact-subtitle">
-            Club Emprendo pairs women entrepreneurs (<strong>Emprendedoras</strong>) with volunteer mentors (<strong>Mentoras</strong>) in cohorts called <strong>groups</strong>. Small notes beside each figure explain what it counts and which groups it covers.
+            Club Emprendo pairs <strong>Emprendedoras</strong> with volunteer <strong>Mentoras</strong>. A <strong>group</strong> is one numbered group; a <strong>cohort</strong> contains groups with the same recorded start day, month and year, and the same end month and year. Only finished groups are displayed. “Participants” means women who started the program in the selected role or roles; Track = Both includes Emprendedoras and Mentoras.
           </div>
-          {% if impact_report_group_label %}<div class="ce-scope-pill">Showing: {{ impact_report_group_label }}</div>{% endif %}
+          {% if impact_filters.group or impact_filters.year or impact_filters.track != "all" %}<div class="ce-scope-pill">Showing: {{ impact_report_group_label }}</div>{% endif %}
         </div>
       </div>
 
@@ -213,7 +213,7 @@
           <div>
             <label for="impact-filter-group">Group</label>
             <select id="impact-filter-group" class="ce-report-select" name="group">
-              <option value="">All finished groups</option>
+              <option value="">All groups in this view</option>
               {% for group in impact_group_options %}
                 <option value="{{ group.number }}" {% if group.number|stringformat:"s" == impact_filters.group %}selected{% endif %}>{{ group.label }}</option>
               {% endfor %}
@@ -234,28 +234,28 @@
       <div class="ce-kpis">
         <div class="ce-kpi">
           <div class="ce-kpi-k">Participants</div>
-          <div class="ce-kpi-v">{{ participant_summary.overall.unique }}</div>
-          <div class="ce-kpi-n">women selected, each counted once</div>
+          <div class="ce-kpi-v">{{ started_participant_summary.overall.unique }}</div>
+          <div class="ce-kpi-n">women who started in the selected role or roles, each counted once</div>
+        </div>
+        <div class="ce-kpi">
+          <div class="ce-kpi-k">Cohorts</div>
+          <div class="ce-kpi-v">{{ cohort_overview.cohort_count }}</div>
+          <div class="ce-kpi-n">distinct start and end date schedules</div>
         </div>
         <div class="ce-kpi">
           <div class="ce-kpi-k">Groups</div>
-          <div class="ce-kpi-v">{{ participant_summary.overall.groups_with_participants }}</div>
-          <div class="ce-kpi-n">finished cohorts</div>
+          <div class="ce-kpi-v">{{ cohort_overview.group_count }}</div>
+          <div class="ce-kpi-n">numbered finished groups shown below</div>
         </div>
         <div class="ce-kpi ce-kpi--e">
           <div class="ce-kpi-k">Started program</div>
           <div class="ce-kpi-v">{{ funnel.summary.started_all }}</div>
-          <div class="ce-kpi-n">women with Activa, Graduada, or NC - Personal / Programa / Sin Respuesta status</div>
+          <div class="ce-kpi-n">{% if impact_filters.track == 'e' %}Emprendedora{% elif impact_filters.track == 'm' %}Mentora{% else %}Emprendedora and Mentora{% endif %} participations with Activa, Graduada, or NC - Personal / Programa / Sin Respuesta status</div>
         </div>
         <div class="ce-kpi ce-kpi--good">
           <div class="ce-kpi-k">Graduated</div>
           <div class="ce-kpi-v">{{ funnel.summary.graduated_pct|floatformat:"-1" }}%</div>
           <div class="ce-kpi-n">{{ funnel.summary.graduated }} of {{ funnel.summary.started_all }} who started</div>
-        </div>
-        <div class="ce-kpi ce-kpi--m">
-          <div class="ce-kpi-k">Still active</div>
-          <div class="ce-kpi-v">{{ funnel.summary.active_pct|floatformat:"-1" }}%</div>
-          <div class="ce-kpi-n">{{ funnel.summary.active }} of {{ funnel.summary.started_all }} who started</div>
         </div>
         <div class="ce-kpi ce-kpi--warn">
           <div class="ce-kpi-k">Dropped out</div>
@@ -263,7 +263,26 @@
           <div class="ce-kpi-n">{{ funnel.summary.dropped_out }} of {{ funnel.summary.started_all }} who started</div>
         </div>
       </div>
-      <p class="ce-note" style="margin: -6px 0 14px;">Graduated + Dropped out = 100% of those who started in finished groups. Still active is a separate measure: those same women who have Activa status in a currently running group, in either role.</p>
+      <p class="ce-note" style="margin: -6px 0 14px;">Graduated + Dropped out = 100% of started participations in finished groups. A woman who started in more than one group is counted once in Participants and once per group in Started program.</p>
+
+      <section class="ce-card ce-card--wide" style="margin-bottom:14px;">
+        <div class="ce-card-head">
+          <div><p class="ce-kicker">Cohort structure</p><h2 class="ce-title">Groups within each cohort</h2></div>
+          <span class="ce-badge">{{ cohort_overview.cohort_count }} cohorts · {{ cohort_overview.group_count }} groups</span>
+        </div>
+        <div class="ce-table-wrap">
+          <table class="ce-table">
+            <thead><tr><th>Cohort dates</th><th>Numbered groups</th><th class="ce-num">Groups in cohort</th></tr></thead>
+            <tbody>
+              {% for cohort in cohort_overview.rows %}
+                <tr><td>{{ cohort.label }}</td><td>{% for number in cohort.group_numbers %}{{ number }}{% if not forloop.last %}, {% endif %}{% endfor %}</td><td class="ce-num">{{ cohort.group_count }}</td></tr>
+              {% empty %}
+                <tr><td colspan="3">No finished groups with records for these filters.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <!-- Participants and groups -->
       <div class="ce-row">
@@ -273,25 +292,25 @@
           </div>
           <div class="ce-split">
             <div class="ce-main">
-              <div class="ce-hero-cap" style="margin:0 0 4px;"><strong style="color:var(--ink);font-size:20px;">{{ participant_summary.overall.unique }}</strong> distinct women{% if participant_summary.overall.rows != participant_summary.overall.unique %} · {{ participant_summary.overall.rows }} total participations{% endif %}</div>
-              {% with e=participant_summary.tracks.e.unique m=participant_summary.tracks.m.unique %}
+              <div class="ce-hero-cap" style="margin:0 0 4px;"><strong style="color:var(--ink);font-size:20px;">{{ started_participant_summary.overall.unique }}</strong> distinct women who started{% if started_participant_summary.overall.rows != started_participant_summary.overall.unique %} · {{ started_participant_summary.overall.rows }} started participations{% endif %}</div>
+              {% with e=started_participant_summary.tracks.e.unique m=started_participant_summary.tracks.m.unique %}
                 {% widthratio e e|add:m 100 as e_pct %}
                 <div class="ce-splitbar"><span style="width: {{ e_pct }}%; background: var(--e);"></span><span style="flex: 1; background: var(--m);"></span></div>
                 <div class="ce-legend-row">
                   <span><i class="ce-dot" style="background: var(--e);"></i><strong>{{ e }}</strong> Emprendedoras</span>
                   <span><i class="ce-dot" style="background: var(--m);"></i><strong>{{ m }}</strong> Mentoras</span>
                 </div>
-                {% if participant_summary.overall.both_roles %}<p class="ce-note">{{ participant_summary.overall.both_roles }} women participated in both roles and appear in both role counts, but only once in the total number of women.</p>{% endif %}
+                {% if started_participant_summary.overall.both_roles %}<p class="ce-note">{{ started_participant_summary.overall.both_roles }} women started in both roles and appear in both role counts, but only once in the total number of women.</p>{% endif %}
               {% endwith %}
-              {% if participant_summary.overall.repeat_participations %}<p class="ce-note">The {{ participant_summary.overall.repeat_participations }} additional participations are repeat group or role entries by these same women. A woman in three groups counts as one woman and three participations.</p>{% endif %}
+              {% if started_participant_summary.overall.repeat_participations %}<p class="ce-note">The {{ started_participant_summary.overall.repeat_participations }} additional started participations are repeat group or role entries by these same women. A woman who started in three groups counts as one woman and three participations.</p>{% endif %}
             </div>
           </div>
         </section>
 
         <section class="ce-card">
           <div class="ce-card-head">
-            <div><p class="ce-kicker">Cohorts</p><h2 class="ce-title">Participations by Group</h2></div>
-            <span class="ce-badge">{{ participant_summary.overall.groups_with_participants }} groups</span>
+            <div><p class="ce-kicker">Groups</p><h2 class="ce-title">Started Participations by Group</h2></div>
+            <span class="ce-badge">{{ started_participant_summary.overall.groups_with_participants }} groups with starters</span>
           </div>
           <div class="ce-split">
             <div class="ce-main">
@@ -306,11 +325,11 @@
                   {% endfor %}
                 </div>
               {% else %}
-                <p class="ce-empty">No participant group data available.</p>
+                <p class="ce-empty">No started participation data available.</p>
               {% endif %}
             </div>
             <div class="ce-aside">
-              <p>A <strong>group</strong> is one cohort of Emprendedoras and Mentoras who go through the program together. The number under each bar is the group number.</p>
+              <p>Each bar shows one numbered group. Its height counts Emprendedora and Mentora participations that started the program.</p>
               <p>Includes uploaded historical groups.</p>
             </div>
           </div>
@@ -371,7 +390,7 @@
               <p>Steps through <em>Signed Acta</em> use applications on file. <em>Started program</em> and outcomes use participant statuses in finished groups, including historical imports without applications. Still active checks currently running groups outside the selected filters and can overlap graduation or dropout.</p>
               <p><strong>Selected</strong> = on a group’s Participants sheet with any status. <em>Siguiente grupo</em> and <em>Cambio de grupo</em> are not counted in the group.</p>
               <p><strong>Applications on file:</strong> {{ scope_notes.applications }} {{ scope_notes.two_stage }}</p>
-              <p>{{ funnel.summary.unmatched_participants }} selected participants have no application on file (mostly earlier groups) and are left out of the applicant-based steps.</p>
+              <p>{{ funnel.summary.unmatched_participants }} selected women have no application on file (mostly earlier groups) and are left out of the applicant-based steps.</p>
             </div>
           </div>
         </section>
@@ -380,7 +399,7 @@
       <div class="ce-row">
         <section class="ce-card ce-card--wide" id="cohort-summary">
           <div class="ce-card-head">
-            <div><p class="ce-kicker">Cohort outcomes</p><h2 class="ce-title">Combined Group Summary</h2></div>
+            <div><p class="ce-kicker">Group outcomes</p><h2 class="ce-title">Combined Group Summary</h2></div>
             <span class="ce-badge">Updated from participant records</span>
           </div>
           <p class="ce-note">Totals combine the groups selected by the filters. Each person counts once per group and role. Percentages use all started participations in that role: Activa, Graduada, NC - Personal, NC - Programa or NC - Sin Respuesta. Other statuses are excluded. A dash means nobody has started.</p>
@@ -421,12 +440,12 @@
                 <div class="ce-tile">
                   <div class="ce-tile-k">Returned as Mentoras</div>
                   <div class="ce-tile-v">{{ alumni_summary.returnee_count }}</div>
-                  <div class="ce-tile-n">Emprendedoras who later mentored</div>
+                  <div class="ce-tile-n">{{ alumni_summary.returnee_rate|floatformat:"-1" }}% of {{ alumni_summary.emprendedora_count }} Emprendedoras who started</div>
                 </div>
                 <div class="ce-tile">
                   <div class="ce-tile-k">Repeat Mentoras</div>
                   <div class="ce-tile-v">{{ alumni_summary.repeated_mentor_count }}</div>
-                  <div class="ce-tile-n">mentored in 2+ groups</div>
+                  <div class="ce-tile-n">{{ alumni_summary.repeat_mentor_rate|floatformat:"-1" }}% of {{ alumni_summary.mentora_count }} Mentoras who started; mentored in 2+ groups</div>
                 </div>
                 <div class="ce-tile">
                   <div class="ce-tile-k">In 2+ groups</div>
@@ -436,7 +455,7 @@
               </div>
             </div>
             <div class="ce-aside">
-              <p><strong>Returned as Mentoras:</strong> took part as an Emprendedora, then came back as a Mentora in a later group. {{ alumni_summary.cross_role_overlap_count }} women appear in both roles; the rest were in both in the same group or mentored first.</p>
+              <p><strong>Returned as Mentoras:</strong> started as an Emprendedora, then started as a Mentora in a later group. {{ alumni_summary.cross_role_overlap_count }} women appear in both roles; the rest were in both in the same group or mentored first. Return and repeat rates use all Emprendedora and Mentora starters in the selected groups and years, regardless of the Track filter; returns and repeats are linked by email.</p>
               <p>Only {{ alumni_summary.graduated_e_returnee_count }} graduated Emprendedoras ({{ alumni_summary.graduated_e_return_rate }}%) have returned as Mentoras so far.</p>
               <p>These are graduates on record, not membership in a separate alumni platform.</p>
             </div>
@@ -490,7 +509,7 @@
             {% include "admin_dash/includes/impact_bar_chart.html" with rows=survey_response_rate_bar_rows empty_text="No survey response data available." %}
           </div>
           <div class="ce-aside ce-aside--under">
-            <p>Share of participants (matched by email) who answered each survey. Headline is the final survey: {{ survey_response_summary.final_responses }} of {{ survey_response_summary.final_eligible }} women in finished groups. Initial: {{ survey_response_summary.initial_responses }} of {{ survey_response_summary.initial_eligible }}.</p>
+            <p>Share of selected women with a matching email who answered each survey. This survey denominator includes selected women who did not start. Headline is the final survey: {{ survey_response_summary.final_responses }} of {{ survey_response_summary.final_eligible }} women in finished groups. Initial: {{ survey_response_summary.initial_responses }} of {{ survey_response_summary.initial_eligible }}.</p>
           </div>
         </section>
       </div>
@@ -514,7 +533,7 @@
               </div>
             </div>
             <div class="ce-aside">
-              <p>Share of participation records with each step ticked by staff on the Participants pages. Older groups were tracked less consistently, so a low percentage can mean “not recorded”.</p>
+              <p>Share of selected group records with each step ticked by staff on the Participants pages. This denominator includes selected women who did not start. Older groups were tracked less consistently, so a low percentage can mean “not recorded”.</p>
             </div>
           </div>
         </section>
@@ -547,7 +566,7 @@
               </div>
             </div>
             <div class="ce-aside">
-              <p>Country of residence from the Participants pages, counted per participation. Spelling variants are combined; entries that are not a recognizable country are grouped as “País por revisar”. Smaller countries are combined into “Other”.</p>
+              <p>Country of residence from the Participants pages, counted per started participation in either role. Spelling variants are combined; entries that are not a recognizable country are grouped as “País por revisar”. Smaller countries are combined into “Other”.</p>
             </div>
           </div>
         </section>
@@ -626,7 +645,7 @@
             <div>
               <label for="impact-report-groups">Group scope</label>
               <select id="impact-report-groups" class="ce-report-select" name="groups">
-                <option value="">All finished groups</option>
+              <option value="">All groups in this view</option>
                 {% for group in impact_report_group_options %}
                   <option value="{{ group.number }}" {% if group.number|stringformat:"s" == impact_filters.group %}selected{% endif %}>{{ group.label }}</option>
                 {% endfor %}

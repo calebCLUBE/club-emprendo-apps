@@ -8182,9 +8182,9 @@ class ImpactDashboardMetricTests(TestCase):
 
         self.assertEqual(alumni_summary["returnee_count"], 1)
         self.assertEqual(alumni_summary["later_returnee_count"], 1)
-        self.assertEqual(alumni_summary["repeated_mentor_count"], 1)
-        self.assertEqual(alumni_summary["repeated_mentors"][0]["email"], "repeat@example.com")
-        self.assertEqual(alumni_summary["repeated_mentors"][0]["groups"], [981, 982])
+        # The second group has Cambio de pareja, so this woman did not start twice.
+        self.assertEqual(alumni_summary["repeated_mentor_count"], 0)
+        self.assertEqual(alumni_summary["repeat_mentor_rate"], 0)
         group1_source = next(row for row in group_source_rows if row["group_number"] == 981)
         group2_source = next(row for row in group_source_rows if row["group_number"] == 982)
         self.assertEqual(group1_source["source_label"], "Group 981")
@@ -8505,6 +8505,10 @@ class ImpactDashboardMetricTests(TestCase):
         self.assertContains(response, "Data notes")
         self.assertNotContains(response, "Program dropouts")
         self.assertContains(response, "Participations by Group")
+        self.assertContains(response, "Groups within each cohort")
+        self.assertContains(response, "Only finished groups are displayed")
+        self.assertNotContains(response, "Showing: All finished groups")
+        self.assertNotContains(response, '<div class="ce-kpi-k">Still active</div>')
         self.assertContains(response, "Alumni and Returning Volunteers")
         self.assertContains(response, "Repeat Mentoras")
         self.assertContains(response, "Known graduates")

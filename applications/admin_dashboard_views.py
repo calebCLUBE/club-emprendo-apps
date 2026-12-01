@@ -1114,7 +1114,7 @@ def _build_impact_dataset(
         if email_index is None:
             rows = []
             scope_warnings.append(
-                "No email column was found; participant-scoped survey metrics were not calculated."
+                "No email column was found; survey metrics could not be matched to women listed in these groups."
             )
         else:
             rows = [
@@ -1945,11 +1945,11 @@ def _impact_funnel_summary(
         stage(
             "selected",
             "Selected",
-            "Applicants who appear on a group's Participants sheet, with any status.",
+            "Applicants listed on a finished group roster, excluding transfers.",
             pct_of="applicants",
             pct_label="of applicants",
             previous_key="applicants",
-            short="On a group's Participants sheet",
+            short="On a group roster",
         ),
         stage(
             "acta",
@@ -2433,7 +2433,7 @@ def _group_recruitment_source_rows(records: list[dict], group_numbers: set[int] 
             source_detail = "; ".join(source_details)
         else:
             source_label = "No matched intake source"
-            source_detail = "No participant emails matched an intake form email."
+            source_detail = "No emails from this group matched an application."
 
         rows.append(
             {
@@ -3154,7 +3154,7 @@ def _impact_course_usage_summary(
         "rows": rows,
         "fetched_at": fetched_at,
         "error": " ".join(dict.fromkeys(errors)),
-        "note": "Counts Wix course completions whose email is absent from all current and legacy participant history.",
+        "note": "Counts Wix course completions whose email is absent from all current and legacy group rosters.",
     }
 
 
@@ -4145,15 +4145,15 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         return {
             "label": row.get("label", key.replace("_", " ").title()),
             "value": _impact_pdf_value(row.get("rate", 0), "%"),
-            "note": f"{row.get('completed', 0)} of {row.get('eligible', 0)} participation records",
+            "note": f"{row.get('completed', 0)} of {row.get('eligible', 0)} group records",
             "color": color,
         }
 
     expanded_cards = [
         {
-            "label": "Historical Participations",
+            "label": "Historical Group Records",
             "value": overall_participants.get("historical_participations", 0),
-            "note": "Uploaded legacy groups are included",
+            "note": "Includes selected women who did not start",
             "color": "#8B5CF6",
         },
         milestone_card("acta", "#22C55E"),
@@ -4165,7 +4165,7 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         {
             "label": "Excelente / Testimonial",
             "value": qualitative_summary.get("excellent_count", 0),
-            "note": "Structured participant status signal",
+            "note": "Recorded group status",
             "color": "#22C55E",
         },
         {
@@ -4189,7 +4189,7 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         fig.text(
             0.06,
             0.852,
-            "Metrics from participant workbooks, intake records, and matching impact surveys where available.",
+            "Metrics from group rosters, intake records, and matching impact surveys where available.",
             fontsize=8,
             color="#64748b",
         )
@@ -4272,7 +4272,7 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
             "Application conversion: application records linked to a woman who started by email, cédula or WhatsApp.",
             "Graduation rate: Graduada divided by Activa, Graduada, NC - Personal, NC - Programa and NC - Sin Respuesta in completed groups. Every other status is excluded from this rate.",
             "Alumni returnee: a Mentora group must start after the same email's earlier Emprendedora group. Rates use all E and M starters in each role.",
-            "Group source: inferred from matching participant emails back to intake/application emails.",
+            "Group source: inferred by matching roster emails to application emails.",
             payload["survey_source_note"],
             "Awaiting a reliable source: collaborations, group activities, narrative achievements, program expenses and ratios, spend per woman impacted, and team size.",
         ]
@@ -4303,8 +4303,8 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         ]
         _impact_pdf_draw_table(
             fig.add_subplot(grid[0, 0]),
-            "Participant groups",
-            ["Group", "Participants"],
+            "Records by group",
+            ["Group", "Group records"],
             group_rows,
             font_size=7,
         )

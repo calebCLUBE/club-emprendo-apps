@@ -210,7 +210,7 @@
         <div class="ce-card-head">
           <div><p class="ce-kicker">How to read this dashboard</p><h2 class="ce-title">Status and participation guide</h2></div>
         </div>
-        <p class="ce-note">Program staff record statuses on each group’s Participants sheet; older groups can come from uploaded historical records. These statuses identify women who started:</p>
+        <p class="ce-note">Program staff record statuses on each group’s roster; older groups can come from uploaded historical records. These statuses identify women who started:</p>
         <ul class="ce-status-list">
           <li><em>Activa</em> — started, marked active in that group</li>
           <li><em>Graduada</em> — completed the program</li>
@@ -378,7 +378,7 @@
             </div>
             <div class="ce-aside">
               <p>Each bar shows one numbered group. Its height counts Emprendedora and Mentora participations that started the program.</p>
-              <p><strong>Historical groups:</strong> older participant records uploaded from files are included alongside linked Google Sheets. They follow the same finished-group and starter rules. The Data notes section lists the imported groups included by these filters.</p>
+              <p><strong>Historical groups:</strong> older group records uploaded from files are included alongside linked Google Sheets. They follow the same finished-group and starter rules. The Data notes section lists the imported groups included by these filters.</p>
             </div>
           </div>
         </section>
@@ -429,7 +429,7 @@
             </div>
             <div class="ce-aside">
               <p><strong>Applicants:</strong> women with an application record, including a second application. Records are linked when any valid email, cédula, or WhatsApp number matches; a record without these stays separate.</p>
-              <p><strong>Source of statuses:</strong> staff-maintained Participants sheets for each group, including uploaded historical records. <em>Selected</em> means listed in a finished group. <em>Siguiente grupo</em> and <em>Cambio de grupo</em> are excluded from that group.</p>
+              <p><strong>Source of statuses:</strong> staff-maintained group rosters, including uploaded historical records. <em>Selected</em> means listed in a finished group. <em>Siguiente grupo</em> and <em>Cambio de grupo</em> are excluded from that group.</p>
               <p>Application-linked steps use submitted forms and matched group records. <em>Started program</em> and outcomes use group statuses, including women without an application on file. <em>Still active</em> checks running groups outside these filters and may overlap graduation or dropout.</p>
               <p>The gray bar compares a step with the row above; these recorded steps can overlap, so that ratio can exceed 100%. Outcomes use all women who started as their denominator.</p>
               <p><strong>Applications on file:</strong> {{ scope_notes.applications }}</p>
@@ -443,7 +443,7 @@
         <section class="ce-card ce-card--wide" id="cohort-summary">
           <div class="ce-card-head">
             <div><p class="ce-kicker">Group outcomes</p><h2 class="ce-title">Combined Group Summary</h2></div>
-            <span class="ce-badge">Updated from participant records</span>
+            <span class="ce-badge">Updated from group records</span>
           </div>
           <p class="ce-note">Totals combine the groups selected by the filters. Each person counts once per group and role. Percentages use all started participations in that role: <em>Activa</em>, <em>Graduada</em>, <em>NC - Personal</em>, <em>NC - Programa</em> or <em>NC - Sin Respuesta</em>. Other statuses are excluded. A dash means nobody has started.</p>
           {% if combined_group_summary %}
@@ -461,7 +461,7 @@
               </div>
             </div>
           {% endwith %}
-          {% else %}<p class="ce-empty">No participant records for the selected filters.</p>{% endif %}
+          {% else %}<p class="ce-empty">No group records for the selected filters.</p>{% endif %}
           <p class="ce-note" style="margin-top:14px;">“Mentored in a later group” counts mentoras who repeated and emprendedoras who became mentoras, once per source participation. It checks all available linked-sheet and imported-group history beyond the selected group/year, matches email (or document when email is missing), and requires a later start date and evidence that they started as a mentora. Missing identity, dates or unrecorded future participation cannot be confirmed. Still active cross-references <em>Activa</em> women in currently running groups across both roles and all years. It can overlap graduation or dropout. Milestones can overlap.</p>
         </section>
       </div>
@@ -593,7 +593,7 @@
               </div>
             </div>
             <div class="ce-aside">
-              <p>Share of selected group records with each step ticked by staff on the Participants pages. This denominator includes selected women who did not start. Older groups were tracked less consistently, so a low percentage can mean “not recorded”.</p>
+              <p>Share of selected group records with each step ticked by staff on the group rosters. This denominator includes selected women who did not start. Older groups were tracked less consistently, so a low percentage can mean “not recorded”.</p>
             </div>
           </div>
         </section>
@@ -626,7 +626,7 @@
               </div>
             </div>
             <div class="ce-aside">
-              <p>Country of residence from the Participants pages, counted per started participation in either role. Spelling variants are combined; entries that are not a recognizable country are grouped as “País por revisar”. Smaller countries are combined into “Other”.</p>
+              <p>Country of residence from the group rosters, counted per started participation in either role. Spelling variants are combined; entries that are not a recognizable country are grouped as “País por revisar”. Smaller countries are combined into “Other”.</p>
             </div>
           </div>
         </section>
@@ -636,19 +636,19 @@
       <section class="ce-card ce-card--wide ce-foot" style="margin-bottom:14px;">
         <strong style="color: var(--ink);">Data notes</strong>
         <ul>
-          <li>Participation and progress come from linked Google Sheets and completed historical imports on each group’s Participants page; applicants from the application forms; satisfaction from the initial and final surveys.</li>
+          <li>Group statuses and progress come from linked Google Sheets and completed historical imports; applicants from application forms; satisfaction from the initial and final surveys.</li>
           <li>Application and survey questions changed over time, so each figure covers only the groups named beside it. Older groups are not always comparable.</li>
-          <li>Application and participant records in the funnel are linked by any valid email, cédula or WhatsApp match. Survey responses are linked by email.</li>
+          <li>Application and group records in the funnel are linked by any valid email, cédula or WhatsApp match. Survey responses are linked by email.</li>
         </ul>
         <details {% if is_pdf_export %}open{% endif %}>
-          <summary>Historical data included: {{ scope_notes.historical_group_count|default:0 }} group{{ scope_notes.historical_group_count|pluralize }} · {{ scope_notes.historical_participations|default:0 }} participations</summary>
+          <summary>Historical data included: {{ scope_notes.historical_group_count|default:0 }} group{{ scope_notes.historical_group_count|pluralize }} · {{ scope_notes.historical_participations|default:0 }} group records</summary>
           <p class="ce-note">Counts reflect the current year, group and role filters and the dashboard’s status rules. Historical imports do not need a linked Google Sheet.</p>
           <div class="ce-table-wrap">
             <table class="ce-table">
               <thead><tr><th>Imported group</th><th>Year</th><th>Mentoras</th><th>Emprendedoras</th><th>Total included</th></tr></thead>
               <tbody>{% for row in scope_notes.historical_rows %}
                 <tr><td>{{ row.label }}</td><td>{{ row.year }}</td><td>{{ row.mentoras }}</td><td>{{ row.emprendedoras }}</td><td>{{ row.total }}</td></tr>
-              {% empty %}<tr><td colspan="5">No historical participations match the current filters.</td></tr>{% endfor %}</tbody>
+              {% empty %}<tr><td colspan="5">No historical group records match the current filters.</td></tr>{% endfor %}</tbody>
             </table>
           </div>
         </details>
@@ -674,7 +674,7 @@
               <div class="ce-tile-n">{{ automation_summary.jobs_failed }} failed · {% if automation_summary.job_total %}{{ automation_summary.job_success_rate }}% success{% else %}no jobs{% endif %} · {{ automation_summary.scope_label }}</div>
             </div>
             <div class="ce-tile">
-              <div class="ce-tile-k">Participant checks run</div>
+              <div class="ce-tile-k">Group sheet checks run</div>
               <div class="ce-tile-v">{{ automation_summary.participant_check_runs }}</div>
             </div>
             <div class="ce-tile">

@@ -105,7 +105,7 @@ class VentureReapplicationReportTests(TestCase):
             field_type=Question.CHOICE,
         )
         Choice.objects.create(question=same_cohort_age, value="0-1-ano", label="0-1 año")
-        self.submit("Across Groups", "across@example.com", "2026-02-14T09:00:00", age="solo-tengo-una-idea-de-emprendimiento")
+        across_first = self.submit("Across Groups", "across@example.com", "2026-02-14T09:00:00", age="solo-tengo-una-idea-de-emprendimiento")
         across_later = self.submit(
             "Across Groups", "across@example.com", "2026-02-15T09:00:00",
             form=same_cohort_form, age="0-1-ano", age_question=same_cohort_age,
@@ -122,23 +122,64 @@ class VentureReapplicationReportTests(TestCase):
 
         response = self.client.get(reverse("admin_venture_reapplications"), {"year": 2026})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["count"], 2)
-        self.assertEqual(response.context["possible_count"], 2)
+        self.assertEqual(response.context["count"], 4)
+        self.assertEqual(response.context["possible_count"], 0)
+        self.assertEqual(response.context["ambiguous_count"], 2)
         self.assertEqual(response.context["cohort_rows"], [{
             "label": "1 enero 2026 – marzo 2026", "group_numbers": [18, 20],
-            "idea_submissions": 5, "count": 2, "possible_count": 2, "phone_lead_count": 0,
+            "idea_submissions": 5, "count": 4, "ambiguous_count": 2,
+            "possible_count": 0, "phone_lead_count": 0,
         }])
-        self.assertEqual(response.context["matches"][0]["first"].id, first.id)
-        self.assertEqual(response.context["matches"][0]["later"].id, later.id)
-        self.assertEqual(response.context["matches"][1]["later"].id, across_later.id)
-        self.assertEqual(response.context["matches"][1]["first_group_number"], 18)
-        self.assertEqual(response.context["matches"][1]["later_group_number"], 20)
-        self.assertEqual(response.context["matches"][0]["first_answer"], "Solo tengo una idea de emprendimiento")
-        self.assertEqual(response.context["matches"][0]["later_answer"], "0-1 año")
+        matches_by_first_id = {row["first"].id: row for row in response.context["matches"]}
+        self.assertEqual(matches_by_first_id[first.id]["later"].id, later.id)
+        self.assertEqual(matches_by_first_id[shared_first.id]["later"].id, shared_later.id)
+        self.assertTrue(matches_by_first_id[shared_first.id]["ambiguous_identity"])
+        self.assertEqual(matches_by_first_id[across_first.id]["later"].id, across_later.id)
+        self.assertEqual(matches_by_first_id[across_first.id]["first_group_number"], 18)
+        self.assertEqual(matches_by_first_id[across_first.id]["later_group_number"], 20)
+        self.assertEqual(matches_by_first_id[first.id]["first_answer"], "Solo tengo una idea de emprendimiento")
+        self.assertEqual(matches_by_first_id[first.id]["later_answer"], "0-1 año")
         self.assertContains(response, reverse("admin_database_submission_detail", args=[first.id]))
         self.assertContains(response, reverse("admin_database_submission_detail", args=[later.id]))
         self.assertContains(response, "Group 18 → Group 20")
         self.assertNotContains(response, "Unknown First")
+
+    def test_same_cedula_links_changed_email_within_cohort(self):
+        document_question = Question.objects.create(
+            form=self.form, slug="cedula", text="Cédula",
+            field_type=Question.SHORT_TEXT,
+        )
+        other_group = FormGroup.objects.create(
+            number=20, start_day=1, start_month="enero", end_month="marzo", year=2026,
+        )
+        other_form = FormDefinition.objects.create(
+            slug="G20_E_A1", name="Emprendedoras", group=other_group,
+        )
+        other_age = Question.objects.create(
+            form=other_form, slug="comment", text="Edad del emprendimiento",
+            field_type=Question.CHOICE,
+        )
+        Choice.objects.create(question=other_age, value="0-1-ano", label="0-1 año")
+        other_document = Question.objects.create(
+            form=other_form, slug="cedula", text="Cédula",
+            field_type=Question.SHORT_TEXT,
+        )
+        first = self.submit(
+            "Document Applicant", "old@example.com", "2026-01-10T09:00:00",
+            age="solo-tengo-una-idea-de-emprendimiento",
+        )
+        later = self.submit(
+            "Document Applicant", "new@example.com", "2026-01-11T09:00:00",
+            form=other_form, age="0-1-ano", age_question=other_age,
+        )
+        Answer.objects.create(application=first, question=document_question, value="AB-123")
+        Answer.objects.create(application=later, question=other_document, value="ab123")
+
+        response = self.client.get(reverse("admin_venture_reapplications"), {"year": 2026})
+        self.assertEqual(response.context["count"], 1)
+        self.assertEqual(response.context["possible_count"], 0)
+        self.assertEqual(response.context["matches"][0]["match_basis"], "Cédula")
+        self.assertEqual(response.context["matches"][0]["later_group_number"], 20)
 
     def test_groups_with_different_end_months_are_different_cohorts(self):
         other_group = FormGroup.objects.create(

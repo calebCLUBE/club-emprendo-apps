@@ -383,13 +383,41 @@ def venture_reapplication_matches(apps: Iterable) -> list[dict]:
 
     The input must contain submissions from one calendar year. A first attempt
     with no explicit venture-age answer cannot establish an initial status.
+    For this report, either a shared email or a shared document links attempts.
     """
     entrepreneur_apps = _entrepreneur_cohort_apps(apps)
+    parents = list(range(len(entrepreneur_apps)))
+
+    def root(index):
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    identity_owner = {}
+    identity_details = []
+    for index, app in enumerate(entrepreneur_apps):
+        answers = _answers(app)
+        scope = _cohort_scope(app)
+        email = _email(_first(answers, EMAIL_SLUGS) or app.email)
+        document = _document(_first(answers, DOCUMENT_SLUGS))
+        identity_details.append((email, document, _name(app.name)))
+        for kind, value in (("email", email), ("document", document)):
+            if not value:
+                continue
+            key = (scope, kind, value)
+            if key in identity_owner:
+                parents[root(index)] = root(identity_owner[key])
+            else:
+                identity_owner[key] = index
+
+    grouped = defaultdict(list)
+    for index, app in enumerate(entrepreneur_apps):
+        grouped[root(index)].append((app, identity_details[index]))
+
     matches = []
-    for review in review_applicants(
-        entrepreneur_apps, include_reasons=False, scope_for_app=_cohort_scope,
-    ):
-        attempts = sorted(review.submissions, key=lambda app: (app.created_at, app.id))
+    for entries in grouped.values():
+        attempts = sorted((app for app, _details in entries), key=lambda app: (app.created_at, app.id))
         first = attempts[0]
         first_answer = _venture_age_answer(first)
         if not first_answer or first_answer[0] != "idea":
@@ -398,16 +426,31 @@ def venture_reapplication_matches(apps: Iterable) -> list[dict]:
         if later_pair is None:
             continue
         later, later_answer = later_pair
-        matches.append(_venture_match_row(
+        documents = {details[1] for _app, details in entries if details[1]}
+        names = {details[2] for _app, details in entries if details[2]}
+        first_details = next(details for app, details in entries if app.id == first.id)
+        later_details = next(details for app, details in entries if app.id == later.id)
+        match_basis = (
+            "Cédula" if first_details[1] and first_details[1] == later_details[1] else
+            "Email" if first_details[0] and first_details[0] == later_details[0] else
+            "Linked submissions"
+        )
+        row = _venture_match_row(
             first, later, first_answer[1], later_answer[1],
-            ambiguous=review.ambiguous_identity,
-        ))
+            ambiguous=len(documents) > 1 or len(names) > 1,
+        )
+        row["match_basis"] = match_basis
+        row["matched_application_ids"] = {app.id for app in attempts}
+        matches.append(row)
     return sorted(matches, key=lambda row: (row["cohort_key"], row["first"].created_at, row["first"].id))
 
 
 def possible_venture_reapplication_matches(apps: Iterable, confirmed: Iterable[dict]) -> list[dict]:
     """Same-email idea changes that conservative person matching kept separate."""
-    confirmed_first_ids = {row["first"].id for row in confirmed}
+    confirmed_first_ids = {
+        app_id for row in confirmed
+        for app_id in row.get("matched_application_ids", {row["first"].id})
+    }
     by_email_and_cohort: dict[tuple[str, str], list] = defaultdict(list)
     for app in _entrepreneur_cohort_apps(apps):
         email = _email(_first(_answers(app), EMAIL_SLUGS) or app.email)
@@ -449,7 +492,10 @@ def venture_idea_submissions_by_cohort(apps: Iterable) -> dict[tuple, dict]:
 
 def phone_venture_reapplication_leads(apps: Iterable, confirmed: Iterable[dict], possible: Iterable[dict]) -> list[dict]:
     """Changed-email, same-phone leads. A phone alone cannot confirm identity."""
-    excluded_first_ids = {row["first"].id for row in [*confirmed, *possible]}
+    excluded_first_ids = {
+        app_id for row in [*confirmed, *possible]
+        for app_id in row.get("matched_application_ids", {row["first"].id})
+    }
     by_phone_and_cohort: dict[tuple[str, str], list] = defaultdict(list)
     for app in _entrepreneur_cohort_apps(apps):
         phone = re.sub(r"\D", "", _first(_answers(app), PHONE_SLUGS))

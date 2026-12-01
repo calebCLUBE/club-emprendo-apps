@@ -5276,6 +5276,7 @@ def applications_dashboard(request):
         "venture_report_year": venture_report_year,
         "venture_reapplication_count": len(venture_report["confirmed"]),
         "venture_possible_count": len(venture_report["possible"]),
+        "venture_identity_conflict_count": sum(row["ambiguous_identity"] for row in venture_report["confirmed"]),
     }
     return render(request, "admin_dash/applications_dashboard.html", context)
 
@@ -5319,6 +5320,7 @@ def venture_reapplications(request):
     possible = report["possible"]
     phone_leads = report["phone_leads"]
     by_cohort = Counter(row["cohort_key"] for row in matches)
+    ambiguous_by_cohort = Counter(row["cohort_key"] for row in matches if row["ambiguous_identity"])
     possible_by_cohort = Counter(row["cohort_key"] for row in possible)
     phone_by_cohort = Counter(row["cohort_key"] for row in phone_leads)
     cohort_groups = defaultdict(list)
@@ -5337,6 +5339,7 @@ def venture_reapplications(request):
             "group_numbers": sorted(cohort_groups.get(key, [])),
             "idea_submissions": cohort["idea_submissions"],
             "count": by_cohort[key],
+            "ambiguous_count": ambiguous_by_cohort[key],
             "possible_count": possible_by_cohort[key],
             "phone_lead_count": phone_by_cohort[key],
         }

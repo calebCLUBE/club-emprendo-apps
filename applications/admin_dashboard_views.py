@@ -583,6 +583,82 @@ def _metric_identity(value: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(value or "").strip().lower())
 
 
+def _impact_phone(value: str | None) -> str:
+    digits = re.sub(r"\D", "", str(value or ""))
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if len(digits) == 12 and digits.startswith("57"):
+        digits = digits[2:]
+    return digits if len(digits) >= 10 and len(set(digits)) > 1 else ""
+
+
+def _impact_identity_tokens(*, email: str = "", document: str = "", phone: str = "") -> set[tuple[str, str]]:
+    tokens = set()
+    normalized_email = _metric_email(email)
+    normalized_document = _metric_identity(document)
+    normalized_phone = _impact_phone(phone)
+    if normalized_email:
+        tokens.add(("email", normalized_email))
+    if len(normalized_document) >= 4:
+        tokens.add(("document", normalized_document))
+    if normalized_phone:
+        tokens.add(("phone", normalized_phone))
+    return tokens
+
+
+def _impact_application_tokens(app: Application) -> set[tuple[str, str]]:
+    answers = {
+        str(answer.question.slug or "").strip().lower(): str(answer.value or "").strip()
+        for answer in getattr(app, "impact_identity_answers", [])
+    }
+    email = next((answers[slug] for slug in EMAIL_SLUGS if answers.get(slug)), "") or app.email
+    document = next((answers[slug] for slug in DOCUMENT_SLUGS if answers.get(slug)), "")
+    phone = next((answers[slug] for slug in PHONE_SLUGS if answers.get(slug)), "")
+    return _impact_identity_tokens(email=email, document=document, phone=phone)
+
+
+def _impact_application_people(apps: list[Application]) -> tuple[dict[int, int], dict[tuple[str, str], int]]:
+    """Link application records when any saved email, document or WhatsApp matches."""
+    parents = list(range(len(apps)))
+    owners = {}
+
+    def root(index):
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    tokens_by_app = []
+    for index, app in enumerate(apps):
+        tokens = _impact_application_tokens(app)
+        tokens_by_app.append(tokens)
+        for token in tokens:
+            if token in owners:
+                parents[root(index)] = root(owners[token])
+            else:
+                owners[token] = index
+    component_id = {}
+    for index, app in enumerate(apps):
+        component = root(index)
+        component_id[component] = min(component_id.get(component, app.id), app.id)
+    person_by_app = {app.id: component_id[root(index)] for index, app in enumerate(apps)}
+    lookup = {
+        token: person_by_app[app.id]
+        for app, tokens in zip(apps, tokens_by_app)
+        for token in tokens
+    }
+    return person_by_app, lookup
+
+
+def _impact_record_applicant_ids(record: dict, lookup: dict[tuple[str, str], int]) -> set[int]:
+    tokens = _impact_identity_tokens(
+        email=record.get("email") or "",
+        document=record.get("document_id") or "",
+        phone=record.get("whatsapp") or "",
+    )
+    return {lookup[token] for token in tokens if token in lookup}
+
+
 def _impact_historical_group_numbers() -> set[int]:
     try:
         return {
@@ -1188,6 +1264,7 @@ def _participant_records(*, include_unlinked: bool = False) -> list[dict]:
                         "email": email,
                         "name": _metric_cell(row, 3),
                         "document_id": document_id,
+                        "whatsapp": _metric_cell(row, 6),
                         "person_key": person_key,
                         "participation_key": (group_number, track_key, person_key),
                         "status": status,
@@ -1446,16 +1523,35 @@ def _application_summary(
     track_filter = _normalize_impact_track_filter(track_filter)
     allowed_group_numbers = _impact_allowed_group_numbers()
     group_numbers = allowed_group_numbers if group_numbers is None else (group_numbers & allowed_group_numbers)
-    apps = Application.objects.select_related("form", "form__group").order_by("created_at", "id")
+    apps = list(
+        Application.objects.filter(
+            Q(form__group__number__in=group_numbers) | Q(form__group__isnull=True)
+        ).select_related("form", "form__group")
+        .prefetch_related(Prefetch(
+            "answers",
+            queryset=Answer.objects.filter(
+                question__slug__in=EMAIL_SLUGS + DOCUMENT_SLUGS + PHONE_SLUGS,
+            ).select_related("question"),
+            to_attr="impact_identity_answers",
+        ))
+        .order_by("created_at", "id")
+    )
+    apps = [
+        app for app in apps
+        if _application_group_number(app) in group_numbers
+        and _track_key_from_slug(app.form.slug) in ({"e", "m"} if track_filter == "all" else {track_filter})
+    ]
+    person_by_app, identity_lookup = _impact_application_people(apps)
     group_map = {group.number: group for group in FormGroup.objects.all()}
     track_data: dict[str, dict] = {
-        "e": {"label": "Emprendedoras", "raw": 0, "a1": 0, "a2": 0, "emails": set(), "a1_emails": set(), "a2_emails": set()},
-        "m": {"label": "Mentoras", "raw": 0, "a1": 0, "a2": 0, "emails": set(), "a1_emails": set(), "a2_emails": set()},
+        "e": {"label": "Emprendedoras", "raw": 0, "a1": 0, "a2": 0, "emails": set(), "a1_emails": set(), "a2_emails": set(), "people": set(), "a1_people": set(), "a2_people": set()},
+        "m": {"label": "Mentoras", "raw": 0, "a1": 0, "a2": 0, "emails": set(), "a1_emails": set(), "a2_emails": set(), "people": set(), "a1_people": set(), "a2_people": set()},
     }
     two_stage_groups: set[int] = set()
     application_groups: set[int] = set()
     group_data: dict[tuple[int | None, str], dict] = {}
     all_emails: set[str] = set()
+    all_people: set[int] = set()
     raw_total = 0
 
     for app in apps:
@@ -1466,7 +1562,9 @@ def _application_summary(
         if track_filter != "all" and track_key != track_filter:
             continue
 
-        email = _metric_email(getattr(app, "email", ""))
+        tokens = _impact_application_tokens(app)
+        email = next((value for kind, value in tokens if kind == "email"), "")
+        person_id = person_by_app[app.id]
         group = getattr(getattr(app, "form", None), "group", None)
         group_number = _application_group_number(app)
         if group_number not in group_numbers:
@@ -1483,20 +1581,26 @@ def _application_summary(
                 "track": PARTICIPANT_TRACK_CONFIGS[track_key]["short_label"],
                 "raw": 0,
                 "emails": set(),
+                "people": set(),
             },
         )
 
         raw_total += 1
+        all_people.add(person_id)
         track_data[track_key]["raw"] += 1
+        track_data[track_key]["people"].add(person_id)
         group_row["raw"] += 1
+        group_row["people"].add(person_id)
         if group_number is not None:
             application_groups.add(int(group_number))
         if "_A1" in slug.upper():
             track_data[track_key]["a1"] += 1
+            track_data[track_key]["a1_people"].add(person_id)
             if email:
                 track_data[track_key]["a1_emails"].add(email)
         elif "_A2" in slug.upper():
             track_data[track_key]["a2"] += 1
+            track_data[track_key]["a2_people"].add(person_id)
             if email:
                 track_data[track_key]["a2_emails"].add(email)
             if group_number is not None:
@@ -1510,7 +1614,7 @@ def _application_summary(
     track_rows = []
     for track_key in ("e", "m"):
         data = track_data[track_key]
-        unique = len(data["emails"])
+        unique = len(data["people"])
         track_rows.append(
             {
                 "track": data["label"],
@@ -1519,8 +1623,8 @@ def _application_summary(
                 "duplicate_or_repeat": max(data["raw"] - unique, 0),
                 "a1": data["a1"],
                 "a2": data["a2"],
-                "a1_unique": len(data["a1_emails"]),
-                "a2_unique": len(data["a2_emails"]),
+                "a1_unique": len(data["a1_people"]),
+                "a2_unique": len(data["a2_people"]),
             }
         )
 
@@ -1533,8 +1637,8 @@ def _application_summary(
                 "group_label": row["group_label"],
                 "track": row["track"],
                 "raw": row["raw"],
-                "unique": len(row["emails"]),
-                "duplicate_or_repeat": max(row["raw"] - len(row["emails"]), 0),
+                "unique": len(row["people"]),
+                "duplicate_or_repeat": max(row["raw"] - len(row["people"]), 0),
             }
         )
     group_rows.sort(
@@ -1548,8 +1652,8 @@ def _application_summary(
     return {
         "overall": {
             "raw": raw_total,
-            "unique": len(all_emails),
-            "duplicate_or_repeat": max(raw_total - len(all_emails), 0),
+            "unique": len(all_people),
+            "duplicate_or_repeat": max(raw_total - len(all_people), 0),
         },
         "tracks": track_rows,
         "group_rows": group_rows[:20],
@@ -1558,6 +1662,14 @@ def _application_summary(
             "e": track_data["e"]["emails"],
             "m": track_data["m"]["emails"],
         },
+        "identity_lookup": identity_lookup,
+        "person_ids_by_track": {
+            "all": all_people,
+            "e": track_data["e"]["people"],
+            "m": track_data["m"]["people"],
+        },
+        "a1_person_ids_by_track": {key: track_data[key]["a1_people"] for key in ("e", "m")},
+        "a2_person_ids_by_track": {key: track_data[key]["a2_people"] for key in ("e", "m")},
         "a1_email_sets": {key: track_data[key]["a1_emails"] for key in ("e", "m")},
         "a2_email_sets": {key: track_data[key]["a2_emails"] for key in ("e", "m")},
         "two_stage_groups": sorted(two_stage_groups),
@@ -1565,7 +1677,44 @@ def _application_summary(
     }
 
 
-def _conversion_summary(participant_summary: dict, application_summary: dict) -> list[dict]:
+def _conversion_summary(
+    participant_summary: dict,
+    application_summary: dict,
+    participant_records: list[dict] | None = None,
+) -> list[dict]:
+    if participant_records is not None and "person_ids_by_track" in application_summary:
+        lookup = application_summary["identity_lookup"]
+        rows = []
+        for label, tracks in (("Emprendedoras", ("e",)), ("Mentoras", ("m",)), ("All", ("e", "m"))):
+            applicants = set().union(*(application_summary["person_ids_by_track"][key] for key in tracks))
+            scoped = [record for record in participant_records if record.get("track") in tracks]
+            matches = {id for record in scoped for id in _impact_record_applicant_ids(record, lookup)} & applicants
+            started = {
+                id for record in scoped if record.get("started")
+                for id in _impact_record_applicant_ids(record, lookup)
+            } & applicants
+            graduated = {
+                id for record in scoped if record.get("graduated")
+                for id in _impact_record_applicant_ids(record, lookup)
+            } & applicants
+            all_people = {record.get("person_key") for record in scoped if record.get("person_key")}
+            linked_people = {
+                record.get("person_key") for record in scoped
+                if record.get("person_key") and (_impact_record_applicant_ids(record, lookup) & applicants)
+            }
+            rows.append({
+                "track": label,
+                "unique_applicants": len(applicants),
+                "started_from_app": len(started),
+                "listed_from_app": len(matches),
+                "graduated_from_app": len(graduated),
+                "app_to_start_rate": _rate(len(started), len(applicants)),
+                "app_to_listed_rate": _rate(len(matches), len(applicants)),
+                "app_to_grad_rate": _rate(len(graduated), len(applicants)),
+                "participants_without_app_match": len(all_people - linked_people),
+            })
+        return rows
+
     rows: list[dict] = []
     for track_key, label in (("e", "Emprendedoras"), ("m", "Mentoras")):
         applicant_emails = application_summary["email_sets"].get(track_key, set())
@@ -1635,26 +1784,45 @@ def _impact_funnel_summary(
     columns: list[dict] = []
     for label, track_keys in column_specs:
         track_records = [record for record in records if record["track"] in track_keys]
-        applicants: set[str] = set()
-        first_applicants: set[str] = set()
-        second_applicants: set[str] = set()
+        identity_mode = "person_ids_by_track" in application_summary
+        applicants = set()
+        first_applicants = set()
+        second_applicants = set()
         for key in track_keys:
-            applicants |= application_summary["email_sets"].get(key, set())
-            first_applicants |= application_summary.get("a1_email_sets", {}).get(key, set())
-            second_applicants |= application_summary.get("a2_email_sets", {}).get(key, set())
+            if identity_mode:
+                applicants |= application_summary["person_ids_by_track"].get(key, set())
+                first_applicants |= application_summary["a1_person_ids_by_track"].get(key, set())
+                second_applicants |= application_summary["a2_person_ids_by_track"].get(key, set())
+            else:
+                applicants |= application_summary["email_sets"].get(key, set())
+                first_applicants |= application_summary.get("a1_email_sets", {}).get(key, set())
+                second_applicants |= application_summary.get("a2_email_sets", {}).get(key, set())
 
-        flags: dict[str, dict[str, bool]] = {}
+        flags = {}
+        unmatched_people = set()
+        matched_participant_people = set()
         for record in track_records:
-            email = record.get("email")
-            if not email:
-                continue
-            entry = flags.setdefault(email, {"training": False, "acta": False, "started": False})
-            signed_acta = bool(record.get("acta")) or bool(record.get("started"))
-            entry["acta"] = entry["acta"] or signed_acta
-            entry["training"] = entry["training"] or (
-                bool(record.get("capacitacion")) or signed_acta or record.get("status") == "NFA"
-            )
-            entry["started"] = entry["started"] or bool(record.get("started"))
+            if identity_mode:
+                identities = _impact_record_applicant_ids(record, application_summary["identity_lookup"]) & applicants
+                if not identities and record.get("person_key"):
+                    unmatched_people.add(record["person_key"])
+                elif identities and record.get("person_key"):
+                    matched_participant_people.add(record["person_key"])
+            else:
+                email = record.get("email")
+                identities = {email} if email else set()
+                if email and email not in applicants:
+                    unmatched_people.add(email)
+            for identity in identities:
+                entry = flags.setdefault(identity, {"training": False, "acta": False, "started": False})
+                signed_acta = bool(record.get("acta")) or bool(record.get("started"))
+                entry["acta"] = entry["acta"] or signed_acta
+                entry["training"] = entry["training"] or (
+                    bool(record.get("capacitacion")) or signed_acta or record.get("status") == "NFA"
+                )
+                entry["started"] = entry["started"] or bool(record.get("started"))
+        if identity_mode:
+            unmatched_people -= matched_participant_people
         matched = applicants & set(flags)
 
         # Only explicit NC statuses establish dropout. A stale Activa in a
@@ -1696,7 +1864,7 @@ def _impact_funnel_summary(
                 "acta": sum(1 for email in matched if flags[email]["acta"]),
                 "started": len(started_people),
                 "participants": len({record["person_key"] for record in track_records}),
-                "unmatched_participants": len(set(flags) - applicants),
+                "unmatched_participants": len(unmatched_people),
                 "started_all": len(started_people),
                 "graduated": len(graduated_people),
                 "active": len(active_people),
@@ -1714,6 +1882,7 @@ def _impact_funnel_summary(
         *,
         pct_of: str | None,
         pct_label: str,
+        previous_key: str | None = None,
         short: str = "",
         section: str = "",
     ) -> dict:
@@ -1721,11 +1890,14 @@ def _impact_funnel_summary(
         for column in columns:
             count = column[key]
             base = column[pct_of] if pct_of else None
+            previous = column[previous_key] if previous_key else None
             cells.append(
                 {
                     "count": count,
                     "pct": _rate(count, base) if base else None,
                     "pct_width": min(100, _rate(count, base)) if base else 0,
+                    "previous_pct": _rate(count, previous) if previous else None,
+                    "previous_pct_width": min(100, _rate(count, previous)) if previous else 0,
                 }
             )
         return {
@@ -1733,6 +1905,8 @@ def _impact_funnel_summary(
             "definition": definition,
             "short": short,
             "pct_label": pct_label,
+            "previous_key": previous_key,
+            "pct_of": pct_of,
             "section": section,
             "cells": cells,
         }
@@ -1741,7 +1915,7 @@ def _impact_funnel_summary(
         stage(
             "applicants",
             "Applied",
-            "Unique people (by email) who submitted at least one application form.",
+            "Unique people linked by any matching email, cédula or WhatsApp across application records, including second applications.",
             pct_of=None,
             pct_label="",
             short="Submitted an application",
@@ -1752,15 +1926,8 @@ def _impact_funnel_summary(
             "Applicants who appear on a group's Participants sheet, with any status.",
             pct_of="applicants",
             pct_label="of applicants",
+            previous_key="applicants",
             short="On a group's Participants sheet",
-        ),
-        stage(
-            "training",
-            "Completed training",
-            "Applicants who finished the online course or went on to sign the Acta or start.",
-            pct_of="applicants",
-            pct_label="of applicants",
-            short="Finished the online course",
         ),
         stage(
             "acta",
@@ -1768,7 +1935,17 @@ def _impact_funnel_summary(
             "Applicants who signed the Acta (participation agreement) or went on to start.",
             pct_of="applicants",
             pct_label="of applicants",
+            previous_key="selected",
             short="Signed the participation agreement",
+        ),
+        stage(
+            "training",
+            "Completed training",
+            "Applicants who finished the online course or went on to sign the Acta or start.",
+            pct_of="applicants",
+            pct_label="of applicants",
+            previous_key="acta",
+            short="Finished the online course",
         ),
         stage(
             "started_all",
@@ -1778,14 +1955,6 @@ def _impact_funnel_summary(
             pct_label="",
             short="Started in finished groups",
             section="Outcomes",
-        ),
-        stage(
-            "graduated",
-            "Graduated",
-            "Status Graduada.",
-            pct_of="started_all",
-            pct_label="of women who started",
-            short="Completed the program",
         ),
         stage(
             "active",
@@ -1802,6 +1971,14 @@ def _impact_funnel_summary(
             pct_of="started_all",
             pct_label="of women who started",
             short="Started, then left",
+        ),
+        stage(
+            "graduated",
+            "Graduated",
+            "Status Graduada.",
+            pct_of="started_all",
+            pct_label="of women who started",
+            short="Completed the program",
         ),
     ]
     summary = dict(columns[-1])
@@ -3504,7 +3681,7 @@ def _build_group_impact_report_payload(
         if inferred_source_groups:
             application_group_numbers = inferred_source_groups
     application_summary = _application_summary(application_group_numbers, track_filter=track_filter)
-    conversion_rows = _conversion_summary(participant_summary, application_summary)
+    conversion_rows = _conversion_summary(participant_summary, application_summary, participant_records)
     alumni_summary = _alumni_mentor_summary(community_records)
     participant_emails = {
         record["email"]
@@ -3846,7 +4023,7 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         {
             "label": "Number of Applicants",
             "value": overall_apps["unique"],
-            "note": "Unique submitted applicant emails",
+            "note": "Application records linked by email, cédula or WhatsApp",
             "color": "#F59E0B",
         },
         {
@@ -4043,7 +4220,7 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
             "Participants: distinct women who started in finished groups, in either role. Started participations count each group and role entry.",
             "Dropout reasons: NC - Programa, NC - Sin Respuesta or NC - Personal; one latest recorded reason per woman, excluding graduates.",
             "Cohort: numbered groups with the same recorded start day, month and year, and end month and year. Only finished groups are displayed.",
-            "Application conversion: submitted applicant emails that match a participant record marked as having started.",
+            "Application conversion: application records linked to a woman who started by email, cédula or WhatsApp.",
             "Graduation rate: Graduada divided by Activa, Graduada, NC - Personal, NC - Programa and NC - Sin Respuesta in completed groups. Every other status is excluded from this rate.",
             "Alumni returnee: a Mentora group must start after the same email's earlier Emprendedora group. Rates use all E and M starters in each role.",
             "Group source: inferred from matching participant emails back to intake/application emails.",
@@ -5075,7 +5252,7 @@ def impact_dashboard(request):
         if inferred_source_groups:
             application_group_numbers = inferred_source_groups
     application_summary = _application_summary(application_group_numbers, track_filter=track_filter)
-    conversion_rows = _conversion_summary(participant_summary, application_summary)
+    conversion_rows = _conversion_summary(participant_summary, application_summary, participant_records)
     alumni_summary = _alumni_mentor_summary(community_records)
     nps_rows = _collect_survey_metric_rows(datasets, "nps_rows")
     initial_wellbeing_rows = _collect_survey_metric_rows_for_kinds(

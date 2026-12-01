@@ -1,18 +1,70 @@
 from datetime import date
+from unittest.mock import patch
 
 from django.test import TestCase
 
 from applications.admin_dashboard_views import (
     _alumni_mentor_summary,
+    _application_summary,
+    _conversion_summary,
     _impact_cohort_overview,
     _impact_funnel_summary,
     _impact_started_group_chart_rows,
     _participant_summary,
 )
-from applications.models import FormGroup
+from applications.models import Answer, Application, FormDefinition, FormGroup, Question
 
 
 class ImpactCohortDashboardTests(TestCase):
+    def test_applicants_link_by_email_or_document_or_whatsapp_including_a2(self):
+        group = FormGroup.objects.create(
+            number=51, start_day=1, start_month="enero", end_month="marzo", year=2025,
+        )
+        a1 = FormDefinition.objects.create(slug="G51_E_A1", name="E A1", group=group)
+        a2 = FormDefinition.objects.create(slug="G51_E_A2", name="E A2", group=group)
+        document_a1 = Question.objects.create(form=a1, slug="cedula", text="Cédula", field_type=Question.SHORT_TEXT)
+        document_a2 = Question.objects.create(form=a2, slug="cedula", text="Cédula", field_type=Question.SHORT_TEXT)
+        phone_a1 = Question.objects.create(form=a1, slug="whatsapp", text="WhatsApp", field_type=Question.SHORT_TEXT)
+
+        first = Application.objects.create(form=a1, name="First", email="old@example.com")
+        second = Application.objects.create(form=a2, name="First", email="new@example.com")
+        email_repeat = Application.objects.create(form=a1, name="First", email="old@example.com")
+        phone_first = Application.objects.create(form=a1, name="Phone", email="phone-old@example.com")
+        phone_later = Application.objects.create(form=a1, name="Phone", email="phone-new@example.com")
+        Application.objects.create(form=a2, name="Second only", email="second-only@example.com")
+        Answer.objects.create(application=first, question=document_a1, value="AB-1234")
+        Answer.objects.create(application=second, question=document_a2, value="ab1234")
+        Answer.objects.create(application=email_repeat, question=document_a1, value="DIFFERENT-9")
+        Answer.objects.create(application=phone_first, question=phone_a1, value="+57 300 123 4567")
+        Answer.objects.create(application=phone_later, question=phone_a1, value="3001234567")
+
+        with patch("applications.admin_dashboard_views._impact_allowed_group_numbers", return_value={51}):
+            summary = _application_summary({51}, track_filter="e")
+
+        self.assertEqual(summary["overall"]["raw"], 6)
+        self.assertEqual(summary["overall"]["unique"], 3)
+        self.assertEqual(summary["tracks"][0]["a2_unique"], 2)
+        records = [
+            {
+                "track": "e", "person_key": person, "email": f"unmatched-{person}@example.com",
+                "document_id": document, "whatsapp": phone, "status": "A",
+                "started": True, "graduated": False,
+            }
+            for person, document, phone in (
+                ("document-person", "ab1234", ""),
+                ("phone-person", "", "3001234567"),
+            )
+        ]
+        funnel = _impact_funnel_summary(records, summary, track_filter="e")
+        conversion = _conversion_summary({}, summary, records)
+        self.assertEqual(funnel["summary"]["applicants"], 3)
+        self.assertEqual(funnel["summary"]["selected"], 2)
+        self.assertEqual(conversion[0]["started_from_app"], 2)
+        self.assertEqual(
+            [stage["label"] for stage in funnel["stages"]],
+            ["Applied", "Selected", "Signed Acta", "Completed training", "Started program", "Still active", "Dropped out", "Graduated"],
+        )
+
     def test_cohorts_combine_numbered_groups_with_the_same_dates(self):
         for number, end_month in ((51, "marzo"), (52, "Marzo"), (53, "abril")):
             FormGroup.objects.create(

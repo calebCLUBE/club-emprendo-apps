@@ -122,10 +122,9 @@
       .ce-step-sub { margin-top: 2px; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
       .ce-cell-n { color: var(--ink); font-size: 20px; line-height: 1.15; font-weight: 850; font-variant-numeric: tabular-nums; }
       .ce-cell-p { margin-top: 1px; color: var(--muted); font-size: 11px; line-height: 1.3; }
+      .ce-cell-p--previous { margin-top: 7px; }
       .ce-cell-bar { height: 5px; margin-top: 5px; border-radius: 999px; background: #e8edf4; overflow: hidden; }
       .ce-cell-bar span { display: block; height: 100%; border-radius: 999px; }
-      .ce-funnel .ce-sub td { padding: 4px 8px; border-top: 0; background: #fafcff; color: var(--muted); font-size: 12px; }
-      .ce-funnel .ce-sub td.ce-c { font-variant-numeric: tabular-nums; }
       .ce-funnel .ce-out td { background: #fffaf3; }
       .ce-funnel .ce-divider td { padding: 12px 8px 6px; border-top: 2px solid var(--line); color: var(--navy); font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 
@@ -161,6 +160,9 @@
       .ce-gloss { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 8px; }
       .ce-gloss div { flex: 1 1 320px; }
       .ce-gloss strong { color: var(--text); }
+      .ce-status-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px 12px; margin: 8px 0; padding: 0; list-style: none; }
+      .ce-status-list li { padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--muted); font-size: 11.5px; }
+      .ce-status-list em { color: var(--text); font-weight: 700; }
 
       @page { size: letter landscape; margin: 0.35in; }
       @media print {
@@ -190,6 +192,22 @@
           {% if impact_filters.group or impact_filters.year or impact_filters.track != "all" %}<div class="ce-scope-pill">Showing: {{ impact_report_group_label }}</div>{% endif %}
         </div>
       </div>
+
+      <section class="ce-card ce-card--wide" style="margin-bottom:14px;">
+        <div class="ce-card-head">
+          <div><p class="ce-kicker">How to read this dashboard</p><h2 class="ce-title">Status and participation guide</h2></div>
+        </div>
+        <p class="ce-note">Program staff record statuses on each group’s Participants sheet; older groups can come from uploaded historical records. These statuses identify women who started:</p>
+        <ul class="ce-status-list">
+          <li><em>Activa</em> — started, marked active in that group</li>
+          <li><em>Graduada</em> — completed the program</li>
+          <li><em>NC - Programa</em> — left because of program problems</li>
+          <li><em>NC - Sin Respuesta</em> — stopped responding</li>
+          <li><em>NC - Personal</em> — left for personal reasons</li>
+        </ul>
+        <p class="ce-note">Other statuses may describe selected women who did not start. <a href="#impact-status-glossary">See all statuses</a>.</p>
+        <p class="ce-note" style="margin-top:6px;"><strong>Participation</strong> means one woman starting in one numbered group in one role. Starting in another group or role adds another participation, while the Participants total still counts her once.</p>
+      </section>
 
       {% if not is_pdf_export %}
         <form class="ce-filter-form ce-pdf-hidden" method="get" action="{% url 'admin_impact_dashboard' %}">
@@ -263,7 +281,7 @@
           <div class="ce-kpi-n">{{ funnel.summary.dropped_out }} of {{ funnel.summary.started_all }} women who started</div>
         </div>
       </div>
-      <p class="ce-note" style="margin: -6px 0 14px;">Participants counts each woman once. Started program counts each group and role in which she started. Graduation and dropout percentages use distinct women who started; a woman still marked Activa in a finished group may be in neither outcome.</p>
+      <p class="ce-note" style="margin: -6px 0 14px;">Participants counts each woman once. Started program counts each group and role in which she started. Graduation and dropout percentages use distinct women who started; a woman still marked <em>Activa</em> in a finished group may be in neither outcome.</p>
 
       <section class="ce-card ce-card--wide" style="margin-bottom:14px;">
         <div class="ce-card-head">
@@ -279,7 +297,7 @@
             </div>
           {% endfor %}
         </div>
-        <p class="ce-note" style="margin-top:10px;">Reasons come from NC - Programa, NC - Sin Respuesta and NC - Personal statuses in finished groups. Each woman appears once; if she has more than one dropout status, her latest recorded group supplies the reason. Women recorded as graduated are excluded from dropout.</p>
+        <p class="ce-note" style="margin-top:10px;">Reasons come from <em>NC - Programa</em>, <em>NC - Sin Respuesta</em> and <em>NC - Personal</em> statuses in finished groups. Each woman appears once; if she has more than one dropout status, her latest recorded group supplies the reason. Women recorded as <em>Graduada</em> are excluded from dropout.</p>
       </section>
 
       <section class="ce-card ce-card--wide" style="margin-bottom:14px;">
@@ -384,30 +402,25 @@
                               <div class="ce-cell-p">{{ cell.pct|floatformat:"-1" }}% {{ stage.pct_label }}</div>
                               <div class="ce-cell-bar"><span style="width: {{ cell.pct_width }}%; background: {% if stage.label == 'Dropped out' %}#d98a1c{% elif stage.label == 'Graduated' %}#1f9d6b{% elif stage.label == 'Still active' %}#0e9f8e{% else %}#3b6fd8{% endif %};"></span></div>
                             {% endif %}
+                            {% if cell.previous_pct is not None and stage.previous_key != stage.pct_of %}
+                              <div class="ce-cell-p ce-cell-p--previous">{{ cell.previous_pct|floatformat:"-1" }}% of row above</div>
+                              <div class="ce-cell-bar"><span style="width: {{ cell.previous_pct_width }}%; background:#64748b;"></span></div>
+                            {% endif %}
                           </td>
                         {% endfor %}
                       </tr>
-                      {% if forloop.first and funnel.two_stage_groups %}
-                        <tr class="ce-sub">
-                          <td>&nbsp;&nbsp;↳ first application</td>
-                          {% for column in funnel.columns %}<td class="ce-c">{{ column.first_applicants }}</td>{% endfor %}
-                        </tr>
-                        <tr class="ce-sub">
-                          <td>&nbsp;&nbsp;↳ also sent second application</td>
-                          {% for column in funnel.columns %}<td class="ce-c">{{ column.second_applicants }}</td>{% endfor %}
-                        </tr>
-                      {% endif %}
                     {% endfor %}
                   </tbody>
                 </table>
               </div>
             </div>
             <div class="ce-aside">
-              <p><strong>Applicants</strong> are unique people (matched by email) who submitted an application form.</p>
-              <p>Steps through <em>Signed Acta</em> use applications on file. <em>Started program</em> and outcomes use participant statuses in finished groups, including historical imports without applications. Still active checks currently running groups outside the selected filters and can overlap graduation or dropout.</p>
-              <p><strong>Selected</strong> = on a group’s Participants sheet with any status. <em>Siguiente grupo</em> and <em>Cambio de grupo</em> are not counted in the group.</p>
-              <p><strong>Applications on file:</strong> {{ scope_notes.applications }} {{ scope_notes.two_stage }}</p>
-              <p>{{ funnel.summary.unmatched_participants }} selected women have no application on file (mostly earlier groups) and are left out of the applicant-based steps.</p>
+              <p><strong>Applicants:</strong> women with an application record, including a second application. Records are linked when any valid email, cédula, or WhatsApp number matches; a record without these stays separate.</p>
+              <p><strong>Source of statuses:</strong> staff-maintained Participants sheets for each group, including uploaded historical records. <em>Selected</em> means listed in a finished group. <em>Siguiente grupo</em> and <em>Cambio de grupo</em> are excluded from that group.</p>
+              <p>Application-linked steps use submitted forms and matched group records. <em>Started program</em> and outcomes use group statuses, including women without an application on file. <em>Still active</em> checks running groups outside these filters and may overlap graduation or dropout.</p>
+              <p>The gray bar compares a step with the row above; these recorded steps can overlap, so that ratio can exceed 100%. Outcomes use all women who started as their denominator.</p>
+              <p><strong>Applications on file:</strong> {{ scope_notes.applications }}</p>
+              <p>{{ funnel.summary.unmatched_participants }} selected women could not be linked to an application by email, cédula, or WhatsApp and are left out of application-linked steps.</p>
             </div>
           </div>
         </section>
@@ -419,7 +432,7 @@
             <div><p class="ce-kicker">Group outcomes</p><h2 class="ce-title">Combined Group Summary</h2></div>
             <span class="ce-badge">Updated from participant records</span>
           </div>
-          <p class="ce-note">Totals combine the groups selected by the filters. Each person counts once per group and role. Percentages use all started participations in that role: Activa, Graduada, NC - Personal, NC - Programa or NC - Sin Respuesta. Other statuses are excluded. A dash means nobody has started.</p>
+          <p class="ce-note">Totals combine the groups selected by the filters. Each person counts once per group and role. Percentages use all started participations in that role: <em>Activa</em>, <em>Graduada</em>, <em>NC - Personal</em>, <em>NC - Programa</em> or <em>NC - Sin Respuesta</em>. Other statuses are excluded. A dash means nobody has started.</p>
           {% if combined_group_summary %}
           {% with cohort=combined_group_summary %}
             <div class="ce-cohort-summary" style="margin-top:18px; break-inside:avoid;">
@@ -436,7 +449,7 @@
             </div>
           {% endwith %}
           {% else %}<p class="ce-empty">No participant records for the selected filters.</p>{% endif %}
-          <p class="ce-note" style="margin-top:14px;">“Mentored in a later group” counts mentoras who repeated and emprendedoras who became mentoras, once per source participation. It checks all available linked-sheet and imported-group history beyond the selected group/year, matches email (or document when email is missing), and requires a later start date and evidence that they started as a mentora. Missing identity, dates or unrecorded future participation cannot be confirmed. Still active cross-references Activa participants in currently running groups across both roles and all years. It can overlap graduation or dropout. Milestones can overlap.</p>
+          <p class="ce-note" style="margin-top:14px;">“Mentored in a later group” counts mentoras who repeated and emprendedoras who became mentoras, once per source participation. It checks all available linked-sheet and imported-group history beyond the selected group/year, matches email (or document when email is missing), and requires a later start date and evidence that they started as a mentora. Missing identity, dates or unrecorded future participation cannot be confirmed. Still active cross-references <em>Activa</em> women in currently running groups across both roles and all years. It can overlap graduation or dropout. Milestones can overlap.</p>
         </section>
       </div>
 
@@ -452,7 +465,7 @@
                 <div class="ce-tile">
                   <div class="ce-tile-k">Known graduates</div>
                   <div class="ce-tile-v">{{ alumni_summary.alumni_count }}</div>
-                  <div class="ce-tile-n">women with status Graduada in any group</div>
+                  <div class="ce-tile-n">women with status <em>Graduada</em> in any group</div>
                 </div>
                 <div class="ce-tile">
                   <div class="ce-tile-k">Returned as Mentoras</div>
@@ -595,7 +608,7 @@
         <ul>
           <li>Participation and progress come from linked Google Sheets and completed historical imports on each group’s Participants page; applicants from the application forms; satisfaction from the initial and final surveys.</li>
           <li>Application and survey questions changed over time, so each figure covers only the groups named beside it. Older groups are not always comparable.</li>
-          <li>Statuses are entered by program staff. People are matched across sources by email, so someone without an email on file cannot be matched.</li>
+          <li>Application and participant records in the funnel are linked by any valid email, cédula or WhatsApp match. Survey responses are linked by email.</li>
         </ul>
         <details {% if is_pdf_export %}open{% endif %}>
           <summary>Historical data included: {{ scope_notes.historical_group_count|default:0 }} group{{ scope_notes.historical_group_count|pluralize }} · {{ scope_notes.historical_participations|default:0 }} participations</summary>
@@ -610,11 +623,11 @@
           </div>
         </details>
         {% if participant_status_key %}
-          <details {% if is_pdf_export %}open{% endif %}>
+          <details id="impact-status-glossary" {% if is_pdf_export %}open{% endif %}>
             <summary>What each status means</summary>
             <div class="ce-gloss">
               {% for item in participant_status_key %}
-                <div><strong>{{ item.label }}</strong> — {{ item.description }}</div>
+                <div><strong><em>{{ item.label }}</em></strong> — {{ item.description }}</div>
               {% endfor %}
             </div>
           </details>

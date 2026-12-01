@@ -8563,7 +8563,7 @@ class ImpactDashboardMetricTests(TestCase):
         summary = _impact_combined_group_summary(records, history)
         self.assertEqual(summary["group_count"], 1)
         rows = {row["key"]: row["cells"] for row in summary["rows"]}
-        self.assertEqual(rows["started"][0], {"count": 3, "pct": 100.0})
+        self.assertEqual(rows["started"][0], {"count": 3, "pct": 60.0, "base": 5})
         for key in ("graduated", "drop_program", "drop_personal"):
             self.assertEqual(rows[key][0], {"count": 1, "pct": 33.3})
         self.assertEqual(rows["later_mentor"], [{"count": 1, "pct": 33.3}, {"count": 1, "pct": 100.0}])
@@ -8573,13 +8573,13 @@ class ImpactDashboardMetricTests(TestCase):
         )
         self.assertEqual(combined["group_count"], 2)
         combined_rows = {row["key"]: row["cells"] for row in combined["rows"]}
-        self.assertEqual(combined_rows["started"][0], {"count": 4, "pct": 100.0})
+        self.assertEqual(combined_rows["started"][0], {"count": 4, "pct": 66.7, "base": 6})
         self.assertEqual(combined_rows["graduated"][0], {"count": 2, "pct": 50.0})
         founders_only = _impact_combined_group_summary([r for r in records if r["track"] == "e"], history)
         self.assertEqual(len(founders_only["columns"]), 1)
         self.assertEqual(founders_only["rows"][-1]["cells"][0]["count"], 1)
         no_starters = _impact_combined_group_summary([rec("none", "NFA")], history)
-        self.assertEqual(no_starters["rows"][0]["cells"], [{"count": 0, "pct": None}])
+        self.assertEqual(no_starters["rows"][0]["cells"], [{"count": 0, "pct": 0.0, "base": 1}])
         unknown_date = rec("founder", "G", "e", start=None)
         self.assertEqual(_impact_combined_group_summary([unknown_date], history)["rows"][-1]["cells"][0]["count"], 0)
         self.assertEqual(_impact_combined_group_summary([], history), {})

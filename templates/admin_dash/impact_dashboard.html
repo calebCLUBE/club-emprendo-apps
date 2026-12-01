@@ -445,7 +445,7 @@
             <div><p class="ce-kicker">Group outcomes</p><h2 class="ce-title">Combined Group Summary</h2></div>
             <span class="ce-badge">Updated from group records</span>
           </div>
-          <p class="ce-note">Totals combine the groups selected by the filters. Each person counts once per group and role. Percentages use all started participations in that role: <em>Activa</em>, <em>Graduada</em>, <em>NC - Personal</em>, <em>NC - Programa</em> or <em>NC - Sin Respuesta</em>. Other statuses are excluded. A dash means nobody has started.</p>
+          <p class="ce-note">Totals combine the groups selected by the filters. Each woman counts once per group and role. <strong>Started program</strong> is a percentage of everyone listed on those group rosters, including <em>No Capacitación</em>, <em>Siguiente Grupo</em> and <em>Cambio de Grupo</em> in the denominator. Transfers do not count as starters. All other percentages use women who started in that role. A dash means the denominator is zero.</p>
           {% if combined_group_summary %}
           {% with cohort=combined_group_summary %}
             <div class="ce-cohort-summary" style="margin-top:18px; break-inside:avoid;">
@@ -455,7 +455,7 @@
                 <table class="ce-table" style="width:100%;">
                   <thead><tr><th scope="col">Outcome / milestone</th>{% for column in cohort.columns %}<th scope="col">{{ column }} · count (%)</th>{% endfor %}</tr></thead>
                   <tbody>{% for row in cohort.rows %}
-                    <tr><th scope="row">{{ row.label }}</th>{% for cell in row.cells %}<td>{{ cell.count }} ({% if cell.pct != None %}{{ cell.pct|floatformat:1 }}%{% else %}—{% endif %})</td>{% endfor %}</tr>
+                    <tr><th scope="row">{{ row.label }}</th>{% for cell in row.cells %}<td>{{ cell.count }}{% if row.key == "started" %} of {{ cell.base }} listed{% endif %} ({% if cell.pct != None %}{{ cell.pct|floatformat:1 }}%{% else %}—{% endif %})</td>{% endfor %}</tr>
                   {% endfor %}</tbody>
                 </table>
               </div>

@@ -13,18 +13,61 @@ from applications.admin_dashboard_views import (
     _build_nps_rows,
     _build_wellbeing_rows,
     _conversion_summary,
+    _filter_records_by_impact_scope,
     _impact_cohort_overview,
+    _impact_combined_group_summary,
     _impact_funnel_summary,
     _impact_started_group_chart_rows,
+    _participant_records,
     _participant_summary,
     _nps_metric_summary,
     _impact_report_group_options,
     _wellbeing_metric_summary,
 )
-from applications.models import Answer, Application, FormDefinition, FormGroup, Question
+from applications.models import Answer, Application, FormDefinition, FormGroup, GroupParticipantList, Question
 
 
 class ImpactCohortDashboardTests(TestCase):
+    def test_started_percent_includes_nonstarters_and_transfers_in_roster_base(self):
+        group = FormGroup.objects.create(
+            number=51, start_day=1, start_month="enero", end_month="marzo", year=2025,
+        )
+        rows = []
+        for status, email in (
+            ("Graduada", "graduate@example.com"),
+            ("No Capacitacion", "no-training@example.com"),
+            ("Cambio de Grupo", "transfer@example.com"),
+            ("Siguiente Grupo", "next@example.com"),
+        ):
+            row = [""] * 18
+            row[1], row[3], row[4], row[5] = status, email, email, email
+            rows.append(row)
+        GroupParticipantList.objects.create(
+            group=group,
+            google_sheet_url="https://docs.google.com/spreadsheets/d/impact-start-base/edit",
+            mentoras_sheet_rows=rows,
+        )
+
+        roster_records: list[dict] = []
+        records = _participant_records(roster_records=roster_records)
+        scoped_records = _filter_records_by_impact_scope(records, group_numbers={51})
+        scoped_roster = _filter_records_by_impact_scope(roster_records, group_numbers={51})
+        summary = _impact_combined_group_summary(
+            scoped_records, records, roster_records=scoped_roster,
+        )
+        cells = {row["key"]: row["cells"][0] for row in summary["rows"]}
+
+        self.assertEqual({record["status"] for record in scoped_records}, {"G", "NC"})
+        self.assertEqual({record["status"] for record in scoped_roster}, {"G", "NC", "CG", "SG"})
+        self.assertEqual(cells["started"], {"count": 1, "base": 4, "pct": 25.0})
+        self.assertEqual(cells["graduated"], {"count": 1, "pct": 100.0})
+        html = render_to_string("admin_dash/impact_dashboard.html", {
+            "impact_dashboard_base_template": "admin_dash/impact_dashboard_pdf_base.html",
+            "is_pdf_export": True,
+            "combined_group_summary": summary,
+        })
+        self.assertIn("1 of 4 listed (25.0%)", html)
+
     def test_multi_group_emprendedoras_exclude_mentor_only_and_unstarted_entries(self):
         def record(person, track, group, *, started=True, email=None):
             person_key = f"email:{person}" if email is not None else f"id:{person}"

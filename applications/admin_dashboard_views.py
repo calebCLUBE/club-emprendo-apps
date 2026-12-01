@@ -1211,7 +1211,9 @@ def _track_impact_summary(track_label: str, initial_dataset: dict, final_dataset
     }
 
 
-def _participant_records(*, include_unlinked: bool = False) -> list[dict]:
+def _participant_records(
+    *, include_unlinked: bool = False, roster_records: list[dict] | None = None,
+) -> list[dict]:
     # Reuse the exact normalization, checkbox coercion, saved-email fallback,
     # and Acta overlay used by Grupos -> Participantes. This keeps every
     # participant-based dashboard value tied to the rows an administrator sees
@@ -1263,8 +1265,8 @@ def _participant_records(*, include_unlinked: bool = False) -> list[dict]:
                 row = list(raw_row)
 
                 status = _status_label(_metric_cell(row, cfg["status_col"]))
-                if status in IMPACT_STATUS_EXCLUDED:
-                    # Siguiente grupo / Cambio de grupo are not counted in this group.
+                if status in IMPACT_STATUS_EXCLUDED and roster_records is None:
+                    # Transfers are excluded from participation and outcome counts.
                     continue
                 started = status in IMPACT_STATUS_STARTED
                 graduated = status in PARTICIPANT_STATUS_GRADUATED
@@ -1279,42 +1281,44 @@ def _participant_records(*, include_unlinked: bool = False) -> list[dict]:
                     row_token=f"sheet-{participant_list.id}-{row_index}",
                 )
 
-                records.append(
-                    {
-                        "track": track_key,
-                        "track_label": cfg["label"],
-                        "email": email,
-                        "name": _metric_cell(row, 3),
-                        "document_id": document_id,
-                        "whatsapp": _metric_cell(row, 6),
-                        "person_key": person_key,
-                        "participation_key": (group_number, track_key, person_key),
-                        "status": status,
-                        "started": started,
-                        "graduated": graduated,
-                        "country": country,
-                        "group_number": group_number,
-                        "group_year": group_year,
-                        "group_label": group_label,
-                        "group_completed": group_completed,
-                        "group_current": bool(
-                            not group_completed and group_start_date
-                            and group_start_date <= timezone.localdate()
-                        ),
-                        "group_start_date": group_start_date,
-                        "source": source,
-                        "acta": _metric_bool(row[cfg["acta_col"]]),
-                        "website": _metric_bool(row[cfg["website_col"]]),
-                        "capacitacion": _metric_bool(row[cfg["capacitacion_col"]]),
-                        "certificacion": _metric_bool(row[cfg["certificacion_col"]]),
-                        "initial_survey": _metric_bool(row[cfg["initial_survey_col"]])
-                        if cfg["initial_survey_col"] < len(row)
-                        else False,
-                        "final_survey": _metric_bool(row[cfg["final_survey_col"]])
-                        if cfg["final_survey_col"] < len(row)
-                        else False,
-                    }
-                )
+                record = {
+                    "track": track_key,
+                    "track_label": cfg["label"],
+                    "email": email,
+                    "name": _metric_cell(row, 3),
+                    "document_id": document_id,
+                    "whatsapp": _metric_cell(row, 6),
+                    "person_key": person_key,
+                    "participation_key": (group_number, track_key, person_key),
+                    "status": status,
+                    "started": started,
+                    "graduated": graduated,
+                    "country": country,
+                    "group_number": group_number,
+                    "group_year": group_year,
+                    "group_label": group_label,
+                    "group_completed": group_completed,
+                    "group_current": bool(
+                        not group_completed and group_start_date
+                        and group_start_date <= timezone.localdate()
+                    ),
+                    "group_start_date": group_start_date,
+                    "source": source,
+                    "acta": _metric_bool(row[cfg["acta_col"]]),
+                    "website": _metric_bool(row[cfg["website_col"]]),
+                    "capacitacion": _metric_bool(row[cfg["capacitacion_col"]]),
+                    "certificacion": _metric_bool(row[cfg["certificacion_col"]]),
+                    "initial_survey": _metric_bool(row[cfg["initial_survey_col"]])
+                    if cfg["initial_survey_col"] < len(row)
+                    else False,
+                    "final_survey": _metric_bool(row[cfg["final_survey_col"]])
+                    if cfg["final_survey_col"] < len(row)
+                    else False,
+                }
+                if roster_records is not None:
+                    roster_records.append(record)
+                if status not in IMPACT_STATUS_EXCLUDED:
+                    records.append(record)
     active_people = _impact_currently_active_people(records)
     for record in records:
         record["active_elsewhere"] = record["person_key"] in active_people
@@ -2182,10 +2186,15 @@ def _impact_country_table(participant_summary: dict, *, limit: int = 8) -> dict:
     }
 
 
-def _impact_combined_group_summary(records: list[dict], history: list[dict]) -> dict:
-    """Pool filtered participations; compare each with the full later history."""
+def _impact_combined_group_summary(
+    records: list[dict], history: list[dict], *, roster_records: list[dict] | None = None,
+) -> dict:
+    """Compare roster entries with starters; use starters for outcomes."""
     records = _dedupe_participant_records(records)
-    if not records:
+    roster_records = _dedupe_participant_records(
+        records if roster_records is None else roster_records
+    )
+    if not roster_records:
         return {}
     active_people = _impact_currently_active_people(history)
     later_mentoring = defaultdict(list)
@@ -2193,11 +2202,14 @@ def _impact_combined_group_summary(records: list[dict], history: list[dict]) -> 
         if record.get("track") == "m" and record.get("status") in (IMPACT_STATUS_STARTED | IMPACT_STATUS_ACTIVE) and record.get("group_start_date"):
             later_mentoring[record["person_key"]].append(record)
 
-    tracks = [key for key in ("m", "e") if any(r["track"] == key for r in records)]
+    tracks = [key for key in ("m", "e") if any(r["track"] == key for r in roster_records)]
     track_data = {}
     for track in tracks:
         started = [r for r in records if r["track"] == track and r.get("started")]
-        counts = {"started": len(started)}
+        counts = {
+            "listed": sum(r["track"] == track for r in roster_records),
+            "started": len(started),
+        }
         # One outcome per person; graduation takes precedence for duplicate rows.
         counts["graduated"] = sum(bool(r.get("graduated")) for r in started)
         counts["active"] = sum(r["person_key"] in active_people for r in started)
@@ -2233,10 +2245,16 @@ def _impact_combined_group_summary(records: list[dict], history: list[dict]) -> 
         cells = []
         for track in tracks:
             count = track_data[track][key]
-            base = track_data[track]["started"]
-            cells.append({"count": count, "pct": _rate(count, base) if base else None})
+            base = track_data[track]["listed" if key == "started" else "started"]
+            cell = {"count": count, "pct": _rate(count, base) if base else None}
+            if key == "started":
+                cell["base"] = base
+            cells.append(cell)
         rows.append({"key": key, "label": label, "cells": cells})
-    numbers = {record["group_number"] for record in records if record.get("group_number") is not None}
+    numbers = {
+        record["group_number"] for record in roster_records
+        if record.get("group_number") is not None
+    }
     return {
         "label": _impact_group_range_label(numbers),
         "group_count": len(numbers),
@@ -3690,9 +3708,16 @@ def _build_group_impact_report_payload(
 ) -> dict:
     group_numbers = _impact_allowed_group_filter(group_numbers)
     track_filter = _normalize_impact_track_filter(track_filter)
-    all_records = _participant_records()
+    all_roster_records: list[dict] = []
+    all_records = _participant_records(roster_records=all_roster_records)
     participant_records = _filter_records_by_impact_scope(
         all_records,
+        group_numbers=group_numbers,
+        year=year,
+        track_filter=track_filter,
+    )
+    scoped_roster_records = _filter_records_by_impact_scope(
+        all_roster_records,
         group_numbers=group_numbers,
         year=year,
         track_filter=track_filter,
@@ -3773,7 +3798,9 @@ def _build_group_impact_report_payload(
         "filter_year": year,
         "track_filter": track_filter,
         "generated_at": timezone.localtime(timezone.now()).strftime("%Y-%m-%d %H:%M"),
-        "combined_group_summary": _impact_combined_group_summary(participant_records, all_records),
+        "combined_group_summary": _impact_combined_group_summary(
+            participant_records, all_records, roster_records=scoped_roster_records,
+        ),
         "participant_summary": participant_summary,
         "started_participant_summary": started_participant_summary,
         "cohort_overview": cohort_overview,
@@ -4431,14 +4458,20 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
 
         cohort = payload.get("combined_group_summary", {})
         if cohort:
+            def cohort_cell_text(row: dict, cell: dict) -> str:
+                count = str(cell["count"])
+                if row["key"] == "started":
+                    count += f" of {cell['base']} listed"
+                pct = f"{cell['pct']:.1f}%" if cell["pct"] is not None else "—"
+                return f"{count} ({pct})"
+
             fig = plt.figure(figsize=(11.7, 8.3))
             fig.text(0.06, 0.94, "Combined Group Summary", fontsize=18, weight="bold")
-            fig.text(0.06, 0.89, f"{cohort['label']} | Percentages of started participations in each role.", fontsize=10)
+            fig.text(0.06, 0.89, f"{cohort['label']} | Started % uses all roster entries; other percentages use starters.", fontsize=10)
             ax = fig.add_axes([0.06, 0.22, 0.88, 0.61])
             rows = [
                 [row["label"]] + [
-                    f"{cell['count']} ({cell['pct']:.1f}%)" if cell["pct"] is not None else f"{cell['count']} (—)"
-                    for cell in row["cells"]
+                    cohort_cell_text(row, cell) for cell in row["cells"]
                 ] for row in cohort["rows"]
             ]
             _impact_pdf_draw_table(ax, "", ["Outcome / milestone"] + cohort["columns"], rows, font_size=10)
@@ -5274,9 +5307,16 @@ def impact_dashboard(request):
     track_filter = _normalize_impact_track_filter(request.GET.get("track"))
     refresh_data = _is_truthy(request.GET.get("refresh"))
 
-    all_participant_records = _participant_records()
+    all_roster_records: list[dict] = []
+    all_participant_records = _participant_records(roster_records=all_roster_records)
     participant_records = _filter_records_by_impact_scope(
         all_participant_records,
+        group_numbers=group_numbers,
+        year=year_filter,
+        track_filter=track_filter,
+    )
+    scoped_roster_records = _filter_records_by_impact_scope(
+        all_roster_records,
         group_numbers=group_numbers,
         year=year_filter,
         track_filter=track_filter,
@@ -5378,7 +5418,10 @@ def impact_dashboard(request):
                 year=year_filter,
                 track_filter=track_filter,
             ),
-            "combined_group_summary": _impact_combined_group_summary(participant_records, all_participant_records),
+            "combined_group_summary": _impact_combined_group_summary(
+                participant_records, all_participant_records,
+                roster_records=scoped_roster_records,
+            ),
             "participant_summary": participant_summary,
             "started_participant_summary": started_participant_summary,
             "cohort_overview": cohort_overview,

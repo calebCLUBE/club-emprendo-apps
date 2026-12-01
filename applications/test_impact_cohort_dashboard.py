@@ -5,6 +5,7 @@ from django.test import TestCase
 from applications.admin_dashboard_views import (
     _alumni_mentor_summary,
     _impact_cohort_overview,
+    _impact_funnel_summary,
     _impact_started_group_chart_rows,
     _participant_summary,
 )
@@ -89,3 +90,33 @@ class ImpactCohortDashboardTests(TestCase):
         self.assertEqual(summary["repeated_mentor_count"], 1)
         self.assertEqual(summary["mentora_count"], 2)
         self.assertEqual(summary["repeat_mentor_rate"], 50.0)
+
+    def test_dropout_reasons_partition_distinct_dropouts(self):
+        def record(person, status, group, start):
+            return {
+                "email": f"{person}@example.com",
+                "person_key": person,
+                "track": "e",
+                "group_number": group,
+                "group_start_date": start,
+                "status": status,
+                "started": status in {"A", "G", "NCP", "NCPP", "NCSR"},
+                "graduated": status == "G",
+            }
+
+        funnel = _impact_funnel_summary([
+            record("one", "NCP", 51, date(2024, 1, 1)),
+            record("one", "NCPP", 52, date(2025, 1, 1)),
+            record("two", "NCSR", 51, date(2024, 1, 1)),
+            record("three", "NCP", 51, date(2024, 1, 1)),
+            record("four", "NCP", 51, date(2024, 1, 1)),
+            record("four", "G", 52, date(2025, 1, 1)),
+            record("five", "A", 52, date(2025, 1, 1)),
+        ], {"email_sets": {"e": set(), "m": set()}}, track_filter="e")
+
+        self.assertEqual(funnel["summary"]["dropped_out"], 3)
+        self.assertEqual(
+            [(row["label"], row["count"]) for row in funnel["dropout_reasons"]],
+            [("Problems with program", 1), ("No response", 1), ("Personal problems", 1)],
+        )
+        self.assertEqual(sum(row["count"] for row in funnel["dropout_reasons"]), 3)

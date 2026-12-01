@@ -1670,6 +1670,20 @@ def _impact_funnel_summary(
             record["person_key"] for record in track_records
             if record.get("status") in PARTICIPANT_STATUS_DROPPED_OUT
         } - graduated_people
+        dropout_statuses = {"NCP": "program", "NCSR": "no_response", "NCPP": "personal"}
+        latest_dropout = {}
+        for record in track_records:
+            person = record.get("person_key")
+            reason = dropout_statuses.get(record.get("status"))
+            if person not in dropped_people or reason is None:
+                continue
+            order = (
+                record.get("group_start_date") or date.min,
+                int(record.get("group_number") or 0),
+            )
+            if person not in latest_dropout or order > latest_dropout[person][0]:
+                latest_dropout[person] = (order, reason)
+        dropout_reasons = Counter(reason for _order, reason in latest_dropout.values())
 
         columns.append(
             {
@@ -1687,6 +1701,9 @@ def _impact_funnel_summary(
                 "graduated": len(graduated_people),
                 "active": len(active_people),
                 "dropped_out": len(dropped_people),
+                "dropout_program": dropout_reasons["program"],
+                "dropout_no_response": dropout_reasons["no_response"],
+                "dropout_personal": dropout_reasons["personal"],
             }
         )
 
@@ -1795,6 +1812,14 @@ def _impact_funnel_summary(
     return {
         "columns": columns,
         "summary": summary,
+        "dropout_reasons": [
+            {"label": label, "count": summary[key], "pct": _rate(summary[key], summary["dropped_out"])}
+            for key, label in (
+                ("dropout_program", "Problems with program"),
+                ("dropout_no_response", "No response"),
+                ("dropout_personal", "Personal problems"),
+            )
+        ],
         "stages": stages,
         "first_second_note": bool(application_summary.get("two_stage_groups")),
         "two_stage_groups": application_summary.get("two_stage_groups", []),
@@ -3972,6 +3997,22 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
             pdf.savefig(fig)
             plt.close(fig)
 
+        dropout_rows = (payload.get("funnel") or {}).get("dropout_reasons", [])
+        if dropout_rows:
+            fig = plt.figure(figsize=(11, 8.5), facecolor="white")
+            fig.text(0.06, 0.94, "Dropout Reasons", fontsize=18, weight="bold", color="#111827")
+            fig.text(0.06, 0.90, f"{(payload.get('funnel') or {}).get('summary', {}).get('dropped_out', 0)} women dropped out", fontsize=10, color="#334155")
+            ax = fig.add_axes([0.06, 0.32, 0.89, 0.48])
+            _impact_pdf_draw_table(
+                ax, "", ["Recorded reason", "Women", "Share of dropouts"],
+                [[row["label"], row["count"], f"{row['pct']}%"] for row in dropout_rows],
+                font_size=10,
+            )
+            fig.text(0.06, 0.20, "One reason per woman; the latest recorded dropout group is used when multiple reasons exist.", fontsize=9, color="#64748b")
+            fig.text(0.06, 0.16, "Graduates are excluded from the dropout total.", fontsize=9, color="#64748b")
+            pdf.savefig(fig)
+            plt.close(fig)
+
         fig = plt.figure(figsize=(11, 8.5), facecolor="white")
         fig.text(0.06, 0.94, "Expanded Impact Tracking", fontsize=18, weight="bold", color="#111827")
         fig.text(0.06, 0.91, f"Groups: {payload['group_label']}", fontsize=9, color="#64748b")
@@ -4000,6 +4041,7 @@ def _render_group_impact_report_pdf(payload: dict) -> bytes:
         notes_ax.axis("off")
         notes = [
             "Participants: distinct women who started in finished groups, in either role. Started participations count each group and role entry.",
+            "Dropout reasons: NC - Programa, NC - Sin Respuesta or NC - Personal; one latest recorded reason per woman, excluding graduates.",
             "Cohort: numbered groups with the same recorded start day, month and year, and end month and year. Only finished groups are displayed.",
             "Application conversion: submitted applicant emails that match a participant record marked as having started.",
             "Graduation rate: Graduada divided by Activa, Graduada, NC - Personal, NC - Programa and NC - Sin Respuesta in completed groups. Every other status is excluded from this rate.",

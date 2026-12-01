@@ -249,21 +249,38 @@
         </div>
         <div class="ce-kpi ce-kpi--e">
           <div class="ce-kpi-k">Started program</div>
-          <div class="ce-kpi-v">{{ funnel.summary.started_all }}</div>
-          <div class="ce-kpi-n">{% if impact_filters.track == 'e' %}Emprendedora{% elif impact_filters.track == 'm' %}Mentora{% else %}Emprendedora and Mentora{% endif %} participations with Activa, Graduada, or NC - Personal / Programa / Sin Respuesta status</div>
+          <div class="ce-kpi-v">{{ started_participant_summary.overall.rows }}</div>
+          <div class="ce-kpi-n">{% if impact_filters.track == 'e' %}Emprendedora{% elif impact_filters.track == 'm' %}Mentora{% else %}Emprendedora and Mentora{% endif %} starts, counted once per group and role</div>
         </div>
         <div class="ce-kpi ce-kpi--good">
           <div class="ce-kpi-k">Graduated</div>
           <div class="ce-kpi-v">{{ funnel.summary.graduated_pct|floatformat:"-1" }}%</div>
-          <div class="ce-kpi-n">{{ funnel.summary.graduated }} of {{ funnel.summary.started_all }} who started</div>
+          <div class="ce-kpi-n">{{ funnel.summary.graduated }} of {{ funnel.summary.started_all }} women who started</div>
         </div>
         <div class="ce-kpi ce-kpi--warn">
           <div class="ce-kpi-k">Dropped out</div>
           <div class="ce-kpi-v">{{ funnel.summary.dropped_out_pct|floatformat:"-1" }}%</div>
-          <div class="ce-kpi-n">{{ funnel.summary.dropped_out }} of {{ funnel.summary.started_all }} who started</div>
+          <div class="ce-kpi-n">{{ funnel.summary.dropped_out }} of {{ funnel.summary.started_all }} women who started</div>
         </div>
       </div>
-      <p class="ce-note" style="margin: -6px 0 14px;">Graduated + Dropped out = 100% of started participations in finished groups. A woman who started in more than one group is counted once in Participants and once per group in Started program.</p>
+      <p class="ce-note" style="margin: -6px 0 14px;">Participants counts each woman once. Started program counts each group and role in which she started. Graduation and dropout percentages use distinct women who started; a woman still marked Activa in a finished group may be in neither outcome.</p>
+
+      <section class="ce-card ce-card--wide" style="margin-bottom:14px;">
+        <div class="ce-card-head">
+          <div><p class="ce-kicker">Dropout breakdown</p><h2 class="ce-title">Why women left the program</h2></div>
+          <span class="ce-badge">{{ funnel.summary.dropped_out }} women dropped out</span>
+        </div>
+        <div class="ce-tiles">
+          {% for reason in funnel.dropout_reasons %}
+            <div class="ce-tile">
+              <div class="ce-tile-k">{{ reason.label }}</div>
+              <div class="ce-tile-v">{{ reason.count }}</div>
+              <div class="ce-tile-n">{{ reason.pct|floatformat:"-1" }}% of women who dropped out</div>
+            </div>
+          {% endfor %}
+        </div>
+        <p class="ce-note" style="margin-top:10px;">Reasons come from NC - Programa, NC - Sin Respuesta and NC - Personal statuses in finished groups. Each woman appears once; if she has more than one dropout status, her latest recorded group supplies the reason. Women recorded as graduated are excluded from dropout.</p>
+      </section>
 
       <section class="ce-card ce-card--wide" style="margin-bottom:14px;">
         <div class="ce-card-head">
@@ -300,9 +317,9 @@
                   <span><i class="ce-dot" style="background: var(--e);"></i><strong>{{ e }}</strong> Emprendedoras</span>
                   <span><i class="ce-dot" style="background: var(--m);"></i><strong>{{ m }}</strong> Mentoras</span>
                 </div>
-                {% if started_participant_summary.overall.both_roles %}<p class="ce-note">{{ started_participant_summary.overall.both_roles }} women started in both roles and appear in both role counts, but only once in the total number of women.</p>{% endif %}
+                {% if started_participant_summary.overall.both_roles %}<p class="ce-note">{{ started_participant_summary.overall.both_roles }} women started as both Emprendedoras and Mentoras. Each woman counts once in the Participants total and appears once in each role total.</p>{% endif %}
               {% endwith %}
-              {% if started_participant_summary.overall.repeat_participations %}<p class="ce-note">The {{ started_participant_summary.overall.repeat_participations }} additional started participations are repeat group or role entries by these same women. A woman who started in three groups counts as one woman and three participations.</p>{% endif %}
+              {% if started_participant_summary.overall.repeat_participations %}<p class="ce-note">Some women started in more than one group or role. Together, they account for {{ started_participant_summary.overall.repeat_participations }} starts beyond their first. They still count once each in Participants.</p>{% endif %}
             </div>
           </div>
         </section>
@@ -330,7 +347,7 @@
             </div>
             <div class="ce-aside">
               <p>Each bar shows one numbered group. Its height counts Emprendedora and Mentora participations that started the program.</p>
-              <p>Includes uploaded historical groups.</p>
+              <p><strong>Historical groups:</strong> older participant records uploaded from files are included alongside linked Google Sheets. They follow the same finished-group and starter rules. The Data notes section lists the imported groups included by these filters.</p>
             </div>
           </div>
         </section>

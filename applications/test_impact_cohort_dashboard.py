@@ -25,6 +25,37 @@ from applications.models import Answer, Application, FormDefinition, FormGroup, 
 
 
 class ImpactCohortDashboardTests(TestCase):
+    def test_multi_group_emprendedoras_exclude_mentor_only_and_unstarted_entries(self):
+        def record(person, track, group, *, started=True, email=None):
+            person_key = f"email:{person}" if email is not None else f"id:{person}"
+            return {
+                "person_key": person_key,
+                "email": email or "",
+                "participation_key": (group, track, person_key),
+                "track": track,
+                "group_number": group,
+                "group_start_date": date(2024 + group - 51, 1, 1),
+                "started": started,
+                "graduated": False,
+            }
+
+        summary = _alumni_mentor_summary([
+            record("repeat-e", "e", 51, email="repeat@example.com"),
+            record("repeat-e", "e", 52, email="repeat@example.com"),
+            record("cross-role", "e", 51, email="cross@example.com"),
+            record("cross-role", "m", 52, email="cross@example.com"),
+            record("mentor-only", "m", 51, email="mentor@example.com"),
+            record("mentor-only", "m", 52, email="mentor@example.com"),
+            record("unstarted", "e", 51, started=False, email="unstarted@example.com"),
+            record("unstarted", "e", 52, email="unstarted@example.com"),
+            record("document-only", "e", 51),
+            record("document-only", "e", 53),
+            record("one-group", "e", 51, email="once@example.com"),
+            record("one-group", "e", 51, email="once@example.com"),
+        ])
+
+        self.assertEqual(summary["multi_group_emprendedora_count"], 2)
+
     def test_export_form_can_preselect_several_numbered_groups(self):
         with patch("applications.admin_dashboard_views._impact_group_options", return_value=[
             {"number": 16, "label": "Group 16"},

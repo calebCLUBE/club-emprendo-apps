@@ -2254,7 +2254,7 @@ def _alumni_mentor_summary(records: list[dict]) -> dict:
     e_starts_by_email: dict[str, list[date]] = defaultdict(list)
     m_starts_by_email: dict[str, list[date]] = defaultdict(list)
     m_rows_by_email: dict[str, int] = defaultdict(int)
-    groups_by_person: dict[str, set[int]] = defaultdict(set)
+    e_groups_by_person: dict[str, set[int]] = defaultdict(set)
     graduated_people = {
         record.get("person_key")
         for record in records
@@ -2270,8 +2270,8 @@ def _alumni_mentor_summary(records: list[dict]) -> dict:
         email = record.get("email") or ""
         group_number = record.get("group_number")
         person_key = record.get("person_key")
-        if person_key and group_number is not None:
-            groups_by_person[person_key].add(int(group_number))
+        if record.get("track") == "e" and person_key and group_number is not None:
+            e_groups_by_person[person_key].add(int(group_number))
         if not email or group_number is None:
             continue
         start_date = record.get("group_start_date")
@@ -2310,8 +2310,8 @@ def _alumni_mentor_summary(records: list[dict]) -> dict:
         if len(groups) > 1
     ]
     repeated_mentors.sort(key=lambda item: (-item["group_count"], item["email"]))
-    multi_group_people = {
-        person_key for person_key, groups in groups_by_person.items() if len(groups) > 1
+    multi_group_emprendedoras = {
+        person_key for person_key, groups in e_groups_by_person.items() if len(groups) > 1
     }
     graduated_e_returnees = set(returnee_emails) & graduated_e_emails
     emprendedora_people = {
@@ -2338,7 +2338,7 @@ def _alumni_mentor_summary(records: list[dict]) -> dict:
             len(graduated_e_returnees),
             len(graduated_e_emails),
         ),
-        "multi_group_people_count": len(multi_group_people),
+        "multi_group_emprendedora_count": len(multi_group_emprendedoras),
         "repeat_mentor_rate": _rate(len(repeated_mentors), len(mentora_people)),
         "returnee_preview": [
             {

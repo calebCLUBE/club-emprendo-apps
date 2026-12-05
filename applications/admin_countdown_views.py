@@ -43,6 +43,9 @@ def countdown_campaign(request):
             messages.success(request, "Scheduled countdown paused.")
             return redirect("admin_countdown_campaign")
         if action == "activate":
+            if not getattr(settings, "COUNTDOWN_CRON_TOKEN", ""):
+                messages.error(request, "Scheduled delivery is not connected yet. The test-send tool is available.")
+                return redirect("admin_countdown_campaign")
             try:
                 group_numbers = sorted({int(value) for value in request.POST.getlist("groups")})
                 hour = int(request.POST.get("send_hour") or "9")
@@ -85,6 +88,7 @@ def countdown_campaign(request):
         "groups": groups,
         "rows": rows,
         "recipient_count": len(campaign.recipient_emails),
+        "scheduler_ready": bool(getattr(settings, "COUNTDOWN_CRON_TOKEN", "")),
     })
 
 

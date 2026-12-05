@@ -23,6 +23,7 @@
 
   <section class="countdown-card">
     <h2>Schedule</h2>
+    {% if not scheduler_ready %}<p class="countdown-note"><strong>Scheduled delivery is not connected yet.</strong> Test emails can be sent now; activation will be available after the scheduler is configured.</p>{% endif %}
     <p><strong>Status:</strong> {% if campaign.is_active %}Active{% else %}Paused{% endif %} · <strong>Recipients:</strong> {{ recipient_count }} unique addresses from saved participant sheets.</p>
     <p class="countdown-note">Choose the groups receiving this campaign. Mentoras and emprendedoras in those groups are included once per email; women marked <em>Siguiente Grupo</em> or <em>Cambio de Grupo</em> are excluded. Saving takes a recipient snapshot. Send dates and wording follow the supplied PDF even if a group's saved start date differs.</p>
     <form method="post" class="countdown-form">

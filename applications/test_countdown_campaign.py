@@ -11,7 +11,7 @@ from .countdown_campaign import CAMPAIGN_KEY, MESSAGES, recipient_snapshot, send
 from .models import CountdownCampaign, CountdownDelivery, FormGroup, GroupParticipantList
 
 
-@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", COUNTDOWN_CRON_TOKEN="test-secret")
 class CountdownCampaignTests(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_superuser(email="admin@example.com", password="password")
@@ -53,6 +53,14 @@ class CountdownCampaignTests(TestCase):
         }, follow=True)
         self.assertContains(response, "Scheduled six emails for 1 unique addresses")
         self.assertTrue(CountdownCampaign.objects.get(key=CAMPAIGN_KEY).is_active)
+
+    @override_settings(COUNTDOWN_CRON_TOKEN="")
+    def test_activation_waits_for_scheduler_connection(self):
+        response = self.client.post(reverse("admin_countdown_campaign"), {
+            "action": "activate", "groups": ["18"], "send_hour": "9",
+        }, follow=True)
+        self.assertContains(response, "Scheduled delivery is not connected yet")
+        self.assertFalse(CountdownCampaign.objects.get(key=CAMPAIGN_KEY).is_active)
 
     @override_settings(COUNTDOWN_CRON_TOKEN="test-secret")
     def test_scheduler_hook_requires_secret(self):

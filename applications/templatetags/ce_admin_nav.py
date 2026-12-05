@@ -43,6 +43,7 @@ SUBNAV = {
         ("Marketing", "admin_marketing_dashboard", ("/admin/dashboards/marketing/",)),
         ("Website traffic", "admin_website_traffic_dashboard", ("/admin/dashboards/website-traffic/",)),
         ("Bulk email", "admin_bulk_email_compose", ("/admin/communications/",)),
+        ("2027 countdown", "admin_countdown_campaign", ("/admin/communications/countdown-2027/",)),
     ),
     "tasks": (
         ("Team", "admin_task_manager_home", ("/admin/task-manager/", "/admin/task-manager/user/")),

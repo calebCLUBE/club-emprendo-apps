@@ -1125,6 +1125,32 @@ class GroupParticipantList(models.Model):
         return f"Group {self.group.number} participants"
 
 
+class CountdownCampaign(models.Model):
+    """One planned countdown, with a frozen, reviewable recipient list."""
+
+    key = models.CharField(max_length=80, unique=True)
+    group_numbers = models.JSONField(default=list, blank=True)
+    recipient_emails = models.JSONField(default=list, blank=True)
+    send_hour_bogota = models.PositiveSmallIntegerField(default=9)
+    is_active = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class CountdownDelivery(models.Model):
+    campaign = models.ForeignKey(CountdownCampaign, on_delete=models.CASCADE)
+    message_key = models.CharField(max_length=30)
+    recipient_email = models.EmailField()
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["campaign", "message_key", "recipient_email"],
+                name="unique_countdown_delivery",
+            )
+        ]
+
+
 class HistoricalGroupImport(models.Model):
     STATUS_PREVIEW = "preview"
     STATUS_IMPORTED = "imported"

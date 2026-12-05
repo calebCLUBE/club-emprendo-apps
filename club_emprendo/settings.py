@@ -183,6 +183,7 @@ EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "False").lower() == "true"
 
 # Some providers require this:
 EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "10"))
+COUNTDOWN_CRON_TOKEN = os.environ.get("COUNTDOWN_CRON_TOKEN", "")
 
 
 SITE_URL = os.environ.get("SITE_URL", "http://127.0.0.1:8000")

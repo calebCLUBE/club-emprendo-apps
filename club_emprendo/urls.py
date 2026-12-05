@@ -8,6 +8,7 @@ from applications import admin_views
 from applications import admin_dashboard_views
 from applications import admin_task_views
 from applications import admin_profiles_views
+from applications import admin_countdown_views
 
 urlpatterns = [
     path(
@@ -25,6 +26,8 @@ urlpatterns = [
     # ============================
     path("admin/apps/", admin_views.apps_list, name="admin_apps_list"),
     path("admin/communications/bulk-email/", admin_views.bulk_email_compose, name="admin_bulk_email_compose"),
+    path("admin/communications/countdown-2027/", admin_countdown_views.countdown_campaign, name="admin_countdown_campaign"),
+    path("internal/countdown-2027/run/", admin_countdown_views.run_countdown_campaign, name="run_countdown_campaign"),
     path(
         "admin/apps/dashboard/",
         admin_dashboard_views.applications_dashboard,

@@ -1,9 +1,10 @@
 # applications/admin_urls.py
 from django.urls import path
-from . import admin_views, admin_dashboard_views, admin_profiles_views
+from . import admin_views, admin_dashboard_views, admin_profiles_views, admin_countdown_views
 
 urlpatterns = [
     path("communications/bulk-email/", admin_views.bulk_email_compose, name="admin_bulk_email_compose"),
+    path("communications/countdown-2027/", admin_countdown_views.countdown_campaign, name="admin_countdown_campaign"),
     path("apps/", admin_views.apps_list, name="admin_apps_list"),
     path("apps/dashboard/", admin_dashboard_views.applications_dashboard, name="admin_applications_dashboard"),
     path("dashboards/", admin_dashboard_views.dashboards_home, name="admin_dashboards_home"),

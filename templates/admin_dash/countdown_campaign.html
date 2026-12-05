@@ -1,0 +1,50 @@
+{% extends "admin/base_site.html" %}
+{% block title %}2027 Countdown Emails · Club Emprendo{% endblock %}
+{% block content %}
+<style>
+  .countdown-wrap{max-width:960px}.countdown-card{background:#fff;border:1px solid #dce2da;border-radius:14px;padding:22px;margin:18px 0}.countdown-card h2{margin:0 0 12px}.countdown-form{display:grid;gap:14px}.countdown-form label{font-weight:600}.countdown-form input[type=email],.countdown-form select{padding:9px;border:1px solid #9aa79e;border-radius:8px}.countdown-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;max-height:220px;overflow:auto}.countdown-groups label{padding:9px;background:#f6f8f5;border-radius:8px;font-weight:400}.countdown-row{border-top:1px solid #e3e8e2;padding:12px 0}.countdown-row summary{cursor:pointer}.countdown-row small{color:#526257}.countdown-row pre{white-space:pre-wrap;font-family:inherit;background:#fafbfa;padding:14px}.countdown-actions{display:flex;gap:10px;align-items:center}.countdown-note{color:#526257}
+</style>
+<div class="ce-workspace countdown-wrap">
+  <header class="ce-work-header"><div class="ce-work-header__main">
+    <p class="ce-work-eyebrow">Communications</p><h1 class="ce-work-title">2027 countdown emails</h1>
+    <p class="ce-work-lede">Six weekly emails for selected mentoras and emprendedoras, December 7–January 11. The November 30 email is excluded.</p>
+  </div></header>
+
+  <section class="countdown-card">
+    <h2>Send a test now</h2>
+    <p class="countdown-note">Enter one address. The site sends all six campaign emails to it immediately as six separate messages, each marked [PRUEBA]. This does not send to participants or change the schedule.</p>
+    <form method="post" class="countdown-form">
+      {% csrf_token %}<input type="hidden" name="action" value="test">
+      <label for="test-email">Test email address</label>
+      <input id="test-email" name="test_email" type="email" autocomplete="email" required placeholder="you@example.com">
+      <div><button type="submit" class="ce-work-btn">Send six separate test emails now</button></div>
+    </form>
+  </section>
+
+  <section class="countdown-card">
+    <h2>Schedule</h2>
+    <p><strong>Status:</strong> {% if campaign.is_active %}Active{% else %}Paused{% endif %} · <strong>Recipients:</strong> {{ recipient_count }} unique addresses from saved participant sheets.</p>
+    <p class="countdown-note">Choose the groups receiving this campaign. Mentoras and emprendedoras in those groups are included once per email; women marked <em>Siguiente Grupo</em> or <em>Cambio de Grupo</em> are excluded. Saving takes a recipient snapshot. Review the group dates against the January 18 start stated in the copy.</p>
+    <form method="post" class="countdown-form">
+      {% csrf_token %}<input type="hidden" name="action" value="activate">
+      <div class="countdown-groups">
+        {% for group in groups %}<label><input type="checkbox" name="groups" value="{{ group.number }}" {% if group.countdown_selected %}checked{% endif %}> Group {{ group.number }}{% if group.custom_name %} · {{ group.custom_name }}{% endif %} ({{ group.start_day }} {{ group.start_month }} {{ group.year }})</label>{% empty %}<p>No groups have been created.</p>{% endfor %}
+      </div>
+      <label for="send-hour">Send hour in Colombia (America/Bogota)</label>
+      <select id="send-hour" name="send_hour">
+        <option value="9" {% if campaign.send_hour_bogota == 9 %}selected{% endif %}>9:00 a.m.</option>
+        <option value="12" {% if campaign.send_hour_bogota == 12 %}selected{% endif %}>12:00 p.m.</option>
+        <option value="15" {% if campaign.send_hour_bogota == 15 %}selected{% endif %}>3:00 p.m.</option>
+      </select>
+      <div class="countdown-actions"><button type="submit" class="ce-work-btn">Save recipients and activate</button></div>
+    </form>
+    {% if campaign.is_active %}<form method="post" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="action" value="pause"><button type="submit">Pause scheduled sends</button></form>{% endif %}
+  </section>
+
+  <section class="countdown-card">
+    <h2>Emails and delivery</h2>
+    {% for row in rows %}<details class="countdown-row"><summary><strong>{{ row.date|date:"F j, Y" }} · {{ row.weeks }} weeks</strong> · {{ row.subject }} <small>· {{ row.sent_count }} sent</small></summary><pre>{{ row.body }}</pre></details>{% endfor %}
+    <p class="countdown-note">The PDF mentions a January 17 special email but does not provide its text, so it is not scheduled.</p>
+  </section>
+</div>
+{% endblock %}

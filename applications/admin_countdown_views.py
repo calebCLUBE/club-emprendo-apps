@@ -51,19 +51,6 @@ def countdown_campaign(request):
             if not group_numbers or hour not in {9, 12, 15}:
                 messages.error(request, "Select at least one group and a valid Colombia send hour.")
                 return redirect("admin_countdown_campaign")
-            selected_groups = list(FormGroup.objects.filter(number__in=group_numbers))
-            mismatched = [
-                group.number for group in selected_groups
-                if (group.start_day, group.start_month.strip().lower(), group.year)
-                not in {(18, "enero", 2027), (18, "january", 2027)}
-            ]
-            if mismatched:
-                messages.error(request, (
-                    "The email copy says the program starts January 18, 2027, but "
-                    f"Groups {', '.join(map(str, mismatched))} have different start dates. "
-                    "Update the campaign dates before activating it."
-                ))
-                return redirect("admin_countdown_campaign")
             try:
                 recipients = recipient_snapshot(group_numbers)
             except ValueError as exc:

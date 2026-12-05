@@ -24,7 +24,7 @@
   <section class="countdown-card">
     <h2>Schedule</h2>
     <p><strong>Status:</strong> {% if campaign.is_active %}Active{% else %}Paused{% endif %} · <strong>Recipients:</strong> {{ recipient_count }} unique addresses from saved participant sheets.</p>
-    <p class="countdown-note">Choose the groups receiving this campaign. Mentoras and emprendedoras in those groups are included once per email; women marked <em>Siguiente Grupo</em> or <em>Cambio de Grupo</em> are excluded. Saving takes a recipient snapshot. Groups must start January 18, 2027, to match the email copy.</p>
+    <p class="countdown-note">Choose the groups receiving this campaign. Mentoras and emprendedoras in those groups are included once per email; women marked <em>Siguiente Grupo</em> or <em>Cambio de Grupo</em> are excluded. Saving takes a recipient snapshot. Send dates and wording follow the supplied PDF even if a group's saved start date differs.</p>
     <form method="post" class="countdown-form">
       {% csrf_token %}<input type="hidden" name="action" value="activate">
       <div class="countdown-groups">

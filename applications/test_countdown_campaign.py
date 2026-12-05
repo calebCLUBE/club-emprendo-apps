@@ -45,13 +45,14 @@ class CountdownCampaignTests(TestCase):
         campaign = CountdownCampaign.objects.get(key=CAMPAIGN_KEY)
         self.assertEqual(campaign.recipient_emails, ["one@example.com", "two@example.com"])
 
-    def test_activation_rejects_group_with_different_start_date(self):
-        FormGroup.objects.create(number=988, start_day=8, start_month="Febrero", end_month="Mayo", year=2027)
+    def test_activation_keeps_pdf_schedule_even_if_group_date_differs(self):
+        group = FormGroup.objects.create(number=988, start_day=8, start_month="Febrero", end_month="Mayo", year=2027)
+        GroupParticipantList.objects.create(group=group, mentoras_sheet_rows=[["", "Activa", "", "A", "", "one@example.com"]])
         response = self.client.post(reverse("admin_countdown_campaign"), {
             "action": "activate", "groups": ["988"], "send_hour": "9",
         }, follow=True)
-        self.assertContains(response, "different start dates")
-        self.assertFalse(CountdownCampaign.objects.get(key=CAMPAIGN_KEY).is_active)
+        self.assertContains(response, "Scheduled six emails for 1 unique addresses")
+        self.assertTrue(CountdownCampaign.objects.get(key=CAMPAIGN_KEY).is_active)
 
     @override_settings(COUNTDOWN_CRON_TOKEN="test-secret")
     def test_scheduler_hook_requires_secret(self):
